@@ -13,30 +13,36 @@ old as its last scan, and every lookup says how old that is.
 
 ## Install
 
-indy installs as a uv tool, from the package index every release is published to. It needs Python
-3.13 or later.
+indy installs as a uv tool, from a release tag in this repository. It needs Python 3.13 or later,
+and every dependency comes from PyPI.
 
 ```bash
-uv tool install --index https://pypi.ichrisbirch.com/simple/ indy   # the newest release
-indy --version                                                       # the version, and the commit it was built from
-indy update --check                                                  # whether a newer release exists
+# the newest release tag, to write in place of <tag>
+git ls-remote --tags --refs --sort=-v:refname https://github.com/datapointchris/indy | head -1 | cut -d/ -f3
+
+uv tool install 'indy @ git+https://github.com/datapointchris/indy@<tag>'   # that release
+indy --version                                                              # the version, and the commit it was built from
+indy update --check                                                         # whether a newer release exists
 ```
 
-Name the index on the install: without it uv asks PyPI, where `indy` is a different project. uv
-records the index beside the tool, which is where `indy update` reads it back.
+Name the package and the repository together. A bare `uv tool install indy` asks PyPI, where
+`indy` is a different project.
 
-Without access to that index, install from the source. Every dependency comes from PyPI:
+`indy update` reinstalls the newest release tag over the current one. Every other command checks
+for a newer release at most once a day, and says so in one line after its own output.
+
+To run unreleased code, install from a branch or a checkout instead:
 
 ```bash
 uv tool install git+https://github.com/datapointchris/indy   # the latest commit on main
 uv tool install .                                            # from a checkout of this repository
 ```
 
-Upgrade such an install by running the same command again with `--reinstall`.
+Neither carries a release version to compare, so `indy update` refuses both. Upgrade such an
+install by running the same command again with `--reinstall`.
 
-`indy update` reinstalls the newest release over the current one. It refuses an install from a
-local checkout or from a branch, because neither carries a release version to compare. Every other
-command checks for a newer release at most once a day, and says so in one line after its own output.
+Each release is also published to the maintainer's own package index. An install from there names
+it with `--index`, and `indy update` reads it back from uv's record of the tool.
 
 ollama is installed separately, from [ollama.com](https://ollama.com). Exact Python callers need
 Node.js with `npm` and `npx`. Without them, indy runs and `deps` answers by syntax alone.
