@@ -23,6 +23,7 @@ from rich.progress import SpinnerColumn
 from rich.progress import TaskID
 from rich.progress import TextColumn
 from rich.table import Table
+from rich.text import Text
 
 import indy.config as config
 import indy.service as service
@@ -600,6 +601,33 @@ def print_problem(message: str) -> None:
     err_console.print(f'{clock()} [red]{escape(message)}[/red]', soft_wrap=True)
 
 
+SNIPPET_CHARS = 300
+SNIPPET_INDENT = '   '
+
+
+def print_snippet(text: str) -> None:
+    """Print the opening of a result's text, indented three columns under its heading line.
+
+    The cut falls at the last line break within SNIPPET_CHARS, or at the last space where the
+    opening has no line break, so no word is split. The text is wrapped at the terminal's width
+    less the indent, and every wrapped line takes the indent, so none restarts at column 0.
+    Text prints the code as it is, where markup would read `list[str]` as a style tag.
+    """
+    shown = text[:SNIPPET_CHARS]
+    if len(text) > SNIPPET_CHARS:
+        cut = shown.rfind('\n')
+        if cut <= 0:
+            cut = max(shown.rfind(' '), shown.rfind('\t'))
+        if cut > 0:
+            shown = shown[:cut]
+    shown = shown.rstrip()
+    if len(shown) < len(text.rstrip()):
+        shown += '\n…'
+    for line in Text(shown).wrap(console, max(console.width - len(SNIPPET_INDENT), 20)):
+        line.rstrip()
+        console.print(Text(SNIPPET_INDENT) + line if line.plain else '')
+
+
 @indy_app.command(
     'search',
     epilog=examples(
@@ -636,10 +664,7 @@ def search(
     for i, r in enumerate(results, 1):
         symbol = f' · {r["symbol_name"]}' if r.get('symbol_name') else ''
         console.print(f'\n[bold cyan]{i}.[/bold cyan] {r["file_path"]}{format_branch(r)}{symbol}  (score: {r["score"]:.2f})')
-        snippet = r['text'][:300].replace('\n', '\n   ')
-        console.print(f'   {snippet}')
-        if len(r['text']) > 300:
-            console.print('   …')
+        print_snippet(r['text'])
 
     print_freshness(repo=repo, owned=ownership)
 
@@ -668,10 +693,7 @@ def symbol(
     for i, r in enumerate(results, 1):
         kind = f'{r["symbol_type"]} ' if r.get('symbol_type') else ''
         console.print(f'\n[bold cyan]{i}.[/bold cyan] {kind}[bold]{r["symbol_name"]}[/bold] — {r["file_path"]}{format_branch(r)}')
-        snippet = r['text'][:300].replace('\n', '\n   ')
-        console.print(f'   {snippet}')
-        if len(r['text']) > 300:
-            console.print('   …')
+        print_snippet(r['text'])
 
     print_freshness(repo=repo)
 
