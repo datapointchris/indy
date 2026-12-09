@@ -78,10 +78,13 @@ err_console = Console(highlight=False, stderr=True)
 # name a release the update command would not install.
 UPDATE_CONFIG = Config(tool='indy', owner='datapointchris')
 
-# A source install from the repository the updater reads releases from. A bare `uv tool install
-# indy` asks PyPI, where `indy` is a different project. --force lets the same command repair a
-# uv tool install whose receipt cannot be read.
-INSTALL_COMMAND = f'uv tool install --force git+https://github.com/{UPDATE_CONFIG.owner}/{UPDATE_CONFIG.tool}'
+# An install of one release tag from the repository the updater reads releases from. `update`
+# refuses an install from a branch, since its version cannot be compared with a release. A bare
+# `uv tool install indy` asks PyPI, where `indy` is a different project. --force lets the same
+# command repair a uv tool install whose receipt cannot be read.
+REPOSITORY_URL = f'https://github.com/{UPDATE_CONFIG.owner}/{UPDATE_CONFIG.tool}'
+INSTALL_COMMAND = f"uv tool install --force '{UPDATE_CONFIG.tool} @ git+{REPOSITORY_URL}@<tag>'"
+NEWEST_TAG_COMMAND = f'git ls-remote --tags --refs --sort=-v:refname {REPOSITORY_URL} | head -1 | cut -d/ -f3'
 
 
 def version_callback(asked: bool) -> None:
@@ -933,7 +936,11 @@ def update(
         read_installation(UPDATE_CONFIG.tool)
     except NotInstalledError as error:
         err_console.print("[red]✗ indy update failed: indy is not installed as a uv tool, or uv's record of it cannot be read.[/red]")
-        err_console.print(f'  Install it from its source with: [bold]{INSTALL_COMMAND}[/bold]')
+        err_console.print('  Install a release, writing the newest tag in place of <tag>:')
+        # soft_wrap keeps each command on one line, so it copies whole at any width.
+        err_console.print(f'    [bold]{escape(INSTALL_COMMAND)}[/bold]', soft_wrap=True)
+        err_console.print('  The newest tag is printed by:')
+        err_console.print(f'    [bold]{escape(NEWEST_TAG_COMMAND)}[/bold]', soft_wrap=True)
         raise typer.Exit(1) from error
     run_update(UPDATE_CONFIG, check_only=check_only)
 
