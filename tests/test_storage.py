@@ -165,6 +165,19 @@ def test_reading_leaves_the_index_untouched(existing_index):
     assert sorted(p.name for p in existing_index.iterdir()) == ['indy.db']
 
 
+def test_a_read_while_the_overlay_is_still_being_created_reads_the_base_alone(existing_index):
+    """`indy watch` creates the overlay file before its tables, and a search can land between."""
+    storage.overlay_path().parent.mkdir(parents=True, exist_ok=True)
+    tableless = sqlite3.connect(storage.overlay_path())
+    tableless.execute('PRAGMA journal_mode=WAL')
+    tableless.close()
+
+    conn = storage.get_read_db()
+    assert not storage.has_overlay(conn)
+    assert conn.execute('SELECT COUNT(*) FROM indexed_file').fetchone()[0] == 1
+    conn.close()
+
+
 def test_an_interrupted_run_keeps_what_it_embedded(existing_index):
     """Ctrl-C is how a multi-hour index gets stopped, not a failure.
 

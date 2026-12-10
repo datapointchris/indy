@@ -395,11 +395,19 @@ def attach_overlay(conn: sqlite3.Connection) -> None:
     one. Its rows were compared with an index that has since been replaced, so they could hide
     newer content, and get_overlay_summary reports them set aside instead. A machine with no
     overlay reads the base alone. Read-only like the base itself.
+
+    An overlay that `indy watch` is creating exists as a file before its tables do, because
+    open_overlay_db sets WAL and loads the vec extension before it creates the schema. A read
+    in that window treats the overlay as absent. overlay_state is the last table the schema
+    creates, so its presence means every table the views read exists.
     """
     path = overlay_path()
     if not path.exists():
         return
     conn.execute('ATTACH DATABASE ? AS overlay', (file_uri(path, 'ro'),))
+    if conn.execute("SELECT 1 FROM overlay.sqlite_master WHERE type = 'table' AND name = 'overlay_state'").fetchone() is None:
+        conn.execute('DETACH DATABASE overlay')
+        return
     reconciled = conn.execute('SELECT base_stamp FROM overlay.overlay_state').fetchone()
     if reconciled is not None and reconciled[0] == base_stamp():
         conn.executescript(OVERLAY_VIEWS)
