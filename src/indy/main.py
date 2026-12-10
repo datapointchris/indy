@@ -631,6 +631,19 @@ def print_snippet(text: str) -> None:
         console.print(Text(SNIPPET_INDENT) + line if line.plain else '')
 
 
+def print_hanging(lead: str, markup: str) -> None:
+    """Print a row as `lead` then `markup`, with every wrapped line of `markup` under its start.
+
+    The text is wrapped at the terminal's width less the lead's width, so a long path stays
+    in its row's column rather than restarting at column 0.
+    """
+    first = Text.from_markup(lead)
+    hang = Text(' ' * first.cell_len)
+    for i, line in enumerate(Text.from_markup(markup).wrap(console, max(console.width - first.cell_len, 20))):
+        line.rstrip()
+        console.print((first if i == 0 else hang) + line)
+
+
 @indy_app.command(
     'search',
     epilog=examples(
@@ -746,7 +759,7 @@ def deps(
             for c in callers:
                 caller = f'[cyan]{escape(c["source_symbol"] or "?")}[/cyan]'
                 at = f':{c["line"]}' if c.get('line') else ''
-                console.print(f'  [magenta]{c["via"]:<9}[/magenta] {caller} — {c["source_file"]}{at}{format_branch(c)}')
+                print_hanging(f'  [magenta]{c["via"]:<9}[/magenta] ', f'{caller} — {escape(c["source_file"])}{at}{format_branch(c)}')
 
         if 'callees' in result:
             console.print(f'\n[bold]Callees of {escape(symbol_name)}[/bold] ({len(callees)})')
@@ -754,7 +767,8 @@ def deps(
                 console.print('  (none)')
             for c in callees:
                 module_prefix = f'{c["target_module"]}.' if c.get('target_module') else ''
-                console.print(f'  [cyan]{module_prefix}{c["target_symbol"]}[/cyan] — {c["source_file"]}{format_branch(c)}')
+                target = escape(f'{module_prefix}{c["target_symbol"]}')
+                print_hanging('  ', f'[cyan]{target}[/cyan] — {escape(c["source_file"])}{format_branch(c)}')
 
     print_freshness(repo=repo)
 
