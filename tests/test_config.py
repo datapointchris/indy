@@ -12,37 +12,24 @@ def test_defaults_name_no_path_outside_indys_own_dirs(monkeypatch):
     asserting on the module constants instead would just re-read whatever config file
     the machine running the tests happens to have.
     """
-    for env_var in ('INDY_DIR', 'INDY_REPOS_REGISTRY', 'INDY_EXEMPLAR_REGISTRY'):
-        monkeypatch.delenv(env_var, raising=False)
+    for setting in config.SETTINGS.values():
+        monkeypatch.delenv(setting.env_var, raising=False)
 
-    data_dir = config.resolve_path('INDY_DIR', 'data_dir', config.DATA_HOME / 'indy', {})
-    repos = config.resolve_path('INDY_REPOS_REGISTRY', 'repos_registry', config.CONFIG_DIR / 'repos.json', {})
-    exemplars = config.resolve_path('INDY_EXEMPLAR_REGISTRY', 'exemplar_registry', config.CONFIG_DIR / 'exemplar-repos.json', {})
-
-    assert data_dir == config.DATA_HOME / 'indy'
-    assert repos.parent == config.CONFIG_DIR
-    assert exemplars.parent == config.CONFIG_DIR
+    assert config.resolve_setting('data_dir', {}) == (str(config.DATA_HOME / 'indy'), 'default')
+    assert config.resolve_path('repos_registry', {}).parent == config.CONFIG_DIR
+    assert config.resolve_path('exemplar_registry', {}).parent == config.CONFIG_DIR
 
 
-def test_config_file_supplies_a_path(tmp_path, monkeypatch):
+def test_config_file_supplies_a_path(monkeypatch):
     monkeypatch.delenv('INDY_REPOS_REGISTRY', raising=False)
-    resolved = config.resolve_path(
-        'INDY_REPOS_REGISTRY', 'repos_registry', tmp_path / 'default.json', {'repos_registry': '~/shared/repos.json'}
-    )
-    assert resolved == Path.home() / 'shared' / 'repos.json'
+    resolved = config.resolve_setting('repos_registry', {'repos_registry': '~/shared/repos.json'})
+    assert resolved == (str(Path.home() / 'shared' / 'repos.json'), str(config.CONFIG_PATH))
 
 
 def test_env_var_beats_the_config_file(tmp_path, monkeypatch):
     monkeypatch.setenv('INDY_REPOS_REGISTRY', str(tmp_path / 'from-env.json'))
-    resolved = config.resolve_path(
-        'INDY_REPOS_REGISTRY', 'repos_registry', tmp_path / 'default.json', {'repos_registry': '~/from-config.json'}
-    )
-    assert resolved == tmp_path / 'from-env.json'
-
-
-def test_default_applies_when_neither_layer_names_one(tmp_path, monkeypatch):
-    monkeypatch.delenv('INDY_REPOS_REGISTRY', raising=False)
-    assert config.resolve_path('INDY_REPOS_REGISTRY', 'repos_registry', tmp_path / 'default.json', {}) == tmp_path / 'default.json'
+    resolved = config.resolve_setting('repos_registry', {'repos_registry': '~/from-config.json'})
+    assert resolved == (str(tmp_path / 'from-env.json'), '$INDY_REPOS_REGISTRY')
 
 
 def test_extra_paths_default_to_none(monkeypatch):
@@ -68,14 +55,6 @@ def test_missing_config_file_is_not_fatal(tmp_path):
     assert config.load_user_config(tmp_path / 'absent.toml') == {}
 
 
-def test_setting_source_names_the_layer(monkeypatch):
-    monkeypatch.delenv('INDY_REPOS_REGISTRY', raising=False)
-    assert config.setting_source('INDY_REPOS_REGISTRY', 'repos_registry', {}) == 'default'
-    assert config.setting_source('INDY_REPOS_REGISTRY', 'repos_registry', {'repos_registry': '~/x.json'}) == str(config.CONFIG_PATH)
-    monkeypatch.setenv('INDY_REPOS_REGISTRY', '/tmp/x.json')
-    assert config.setting_source('INDY_REPOS_REGISTRY', 'repos_registry', {'repos_registry': '~/x.json'}) == '$INDY_REPOS_REGISTRY'
-
-
 def test_a_key_indy_does_not_read_is_refused(tmp_path):
     """A key left under an old name would otherwise drop in silence, leaving its setting on
     the default, which is indistinguishable from a machine that never declared it."""
@@ -84,11 +63,3 @@ def test_a_key_indy_does_not_read_is_refused(tmp_path):
     with pytest.raises(config.ConfigError) as exc:
         config.load_user_config(config_file)
     assert 'exemplar_repos_file' in str(exc.value)
-
-
-def test_every_key_indy_reads_is_accepted(tmp_path):
-    """The guard fails closed, so a real key left out of KNOWN_KEYS would break a valid config."""
-    config_file = tmp_path / 'config.toml'
-    body = '\n'.join(f'{key} = "x"' for key in sorted(config.KNOWN_KEYS - {'extra_paths'}))
-    config_file.write_text(body + '\n\n[[extra_paths]]\nname = "n"\npath = "~/n"\n')
-    assert sorted(config.load_user_config(config_file)) == sorted(config.KNOWN_KEYS)

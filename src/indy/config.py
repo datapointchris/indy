@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -37,19 +38,37 @@ CONFIG_DIR = CONFIG_HOME / 'indy'
 CONFIG_PATH = CONFIG_DIR / 'config.toml'
 
 
-# Every key config.toml may carry. Declared rather than derived from the resolve_* calls
-# below, because those run at import and a list built from them could not be checked before
-# the first one had already answered.
-KNOWN_KEYS = frozenset(
-    {
-        'data_dir',
-        'repos_registry',
-        'exemplar_registry',
-        'extra_paths',
-        'ollama_host',
-        'ollama_model',
-    }
-)
+@dataclass(frozen=True)
+class Setting:
+    """A setting's environment variable, and the value a machine that sets nothing gets.
+
+    A Path default makes it a path setting, whose value is expanded and checked for existence.
+    """
+
+    env_var: str
+    default: Path | str
+
+
+# Every setting indy resolves, by its config.toml key. Declared ahead of load_user_config,
+# because the settings resolve at import and the key check has to run before the first does.
+SETTINGS: dict[str, Setting] = {
+    # The index is derived state — rebuildable from its sources, and per-machine unless
+    # something deliberately shares it. `data_dir` is how a setup that would rather index
+    # once and search everywhere puts it in a synced tree instead.
+    'data_dir': Setting('INDY_DIR', DATA_HOME / 'indy'),
+    # Registry locations default to indy-owned paths. Sharing one registry with other tools
+    # is an arrangement between those tools, so it belongs in config.toml on the machines
+    # that have such a file — never in the default, which every machine inherits.
+    'repos_registry': Setting('INDY_REPOS_REGISTRY', CONFIG_DIR / 'repos.json'),
+    'exemplar_registry': Setting('INDY_EXEMPLAR_REGISTRY', CONFIG_DIR / 'exemplar-repos.json'),
+    'ollama_host': Setting('OLLAMA_HOST', 'http://localhost:11434'),
+    'ollama_model': Setting('OLLAMA_MODEL', 'nomic-embed-text'),
+}
+
+# The [[extra_paths]] tables, which resolve_extra_paths reads rather than a Setting.
+EXTRA_PATHS_KEY = 'extra_paths'
+
+KNOWN_KEYS = frozenset(SETTINGS) | {EXTRA_PATHS_KEY}
 
 
 class ConfigError(Exception):
@@ -92,42 +111,33 @@ except ConfigError as fault:
     CONFIG_FAULT = fault
 
 
-def resolve_path(
-    env_var: str,
-    key: str,
-    default: Path,
-    config: dict[str, Any] | None = None,
-) -> Path:
-    """Resolve a path: $env_var, then the config key, then the default.
+def resolve_setting(key: str, config: dict[str, Any] | None = None) -> tuple[str, str]:
+    """A setting's value, and the layer that supplied it: $env_var, then the config key, then the default.
 
     Each rung answers a different question — the variable is this shell, the config is
-    this machine, the default is every machine that says nothing.
+    this machine, the default is every machine that says nothing. A path setting's value
+    comes back expanded.
+
+    The source travels with the value because the value alone does not explain itself: an
+    index that searches nothing is usually a config file that was never read, not a wrong
+    path. Both come from the one decision here, so the source always names the layer the
+    value came from.
     """
+    setting = SETTINGS[key]
     config = USER_CONFIG if config is None else config
-    value = os.environ.get(env_var) or config.get(key)
-    return Path(value).expanduser() if value else default
+    if os.environ.get(setting.env_var):
+        value, source = os.environ[setting.env_var], f'${setting.env_var}'
+    elif config.get(key):
+        value, source = str(config[key]), str(CONFIG_PATH)
+    else:
+        value, source = str(setting.default), 'default'
+    if isinstance(setting.default, Path):
+        value = str(Path(value).expanduser())
+    return value, source
 
 
-def resolve_str(env_var: str, key: str, default: str, config: dict[str, Any] | None = None) -> str:
-    config = USER_CONFIG if config is None else config
-    return os.environ.get(env_var) or config.get(key) or default
-
-
-def setting_source(env_var: str, key: str, config: dict[str, Any] | None = None) -> str:
-    """Which layer supplied a setting.
-
-    Travels with the value because the value alone does not explain itself: an index that
-    searches nothing is usually a config file that was never read, not a wrong path.
-
-    Kept in step with resolve_path by hand. A source that names a layer the value did not
-    come from is worse than none, because it answers the question the reader arrived with.
-    """
-    config = USER_CONFIG if config is None else config
-    if os.environ.get(env_var):
-        return f'${env_var}'
-    if config.get(key):
-        return str(CONFIG_PATH)
-    return 'default'
+def resolve_path(key: str, config: dict[str, Any] | None = None) -> Path:
+    return Path(resolve_setting(key, config)[0])
 
 
 def resolve_extra_paths(config: dict[str, Any] | None = None) -> list[dict[str, str]]:
@@ -147,8 +157,8 @@ def resolve_extra_paths(config: dict[str, Any] | None = None) -> list[dict[str, 
         except json.JSONDecodeError as exc:
             raise ConfigError(f'{layer} is not valid JSON: {exc}') from exc
     else:
-        layer = f'{CONFIG_PATH}: extra_paths'
-        entries = config.get('extra_paths', [])
+        layer = f'{CONFIG_PATH}: {EXTRA_PATHS_KEY}'
+        entries = config.get(EXTRA_PATHS_KEY, [])
     well_formed = isinstance(entries, list) and all(
         isinstance(entry, dict) and all(isinstance(entry.get(key), str) for key in ('name', 'path')) for entry in entries
     )
@@ -157,10 +167,7 @@ def resolve_extra_paths(config: dict[str, Any] | None = None) -> list[dict[str, 
     return list(entries)
 
 
-# The index is derived state — rebuildable from its sources, and per-machine unless
-# something deliberately shares it. `data_dir` is how a setup that would rather index
-# once and search everywhere puts it in a synced tree instead.
-INDY_DIR = resolve_path('INDY_DIR', 'data_dir', DATA_HOME / 'indy')
+INDY_DIR = resolve_path('data_dir')
 DB_PATH = INDY_DIR / 'indy.db'
 
 # What an index run builds into before renaming the result over DB_PATH. Beside the index
@@ -178,11 +185,8 @@ OVERLAY_DIR = CACHE_HOME / 'indy' / 'overlays'
 # lockfile. Cache: losing it costs one `npm ci`.
 SCIP_PYTHON_DIR = CACHE_HOME / 'indy' / 'scip-python'
 
-# Registry locations default to indy-owned paths. Sharing one registry with other tools
-# is an arrangement between those tools, so it belongs in config.toml on the machines
-# that have such a file — never in the default, which every machine inherits.
-REPOS_REGISTRY = resolve_path('INDY_REPOS_REGISTRY', 'repos_registry', CONFIG_DIR / 'repos.json')
-EXEMPLAR_REGISTRY = resolve_path('INDY_EXEMPLAR_REGISTRY', 'exemplar_registry', CONFIG_DIR / 'exemplar-repos.json')
+REPOS_REGISTRY = resolve_path('repos_registry')
+EXEMPLAR_REGISTRY = resolve_path('exemplar_registry')
 
 try:
     EXTRA_PATHS_RAW: list[dict[str, str]] = resolve_extra_paths()
@@ -190,8 +194,8 @@ except ConfigError as fault:
     EXTRA_PATHS_RAW = []
     CONFIG_FAULT = CONFIG_FAULT or fault
 
-OLLAMA_HOST = resolve_str('OLLAMA_HOST', 'ollama_host', 'http://localhost:11434')
-OLLAMA_MODEL = resolve_str('OLLAMA_MODEL', 'ollama_model', 'nomic-embed-text')
+OLLAMA_HOST = resolve_setting('ollama_host')[0]
+OLLAMA_MODEL = resolve_setting('ollama_model')[0]
 EMBEDDING_DIM = 768  # nomic-embed-text output dimension
 
 # Files to skip regardless of extension

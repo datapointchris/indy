@@ -36,18 +36,16 @@ from indy.config import CONFIG_EXTENSIONS
 from indy.config import CONFIG_PATH
 from indy.config import DOC_EXTENSIONS
 from indy.config import EMBEDDING_DIM
-from indy.config import EXEMPLAR_REGISTRY
 from indy.config import EXTRA_PATHS_RAW
-from indy.config import INDY_DIR
 from indy.config import MAX_FILE_SIZE_BYTES
 from indy.config import OLLAMA_HOST
 from indy.config import OLLAMA_MODEL
-from indy.config import REPOS_REGISTRY
+from indy.config import SETTINGS
 from indy.config import SKIP_DIRS
 from indy.config import SKIP_FILES
 from indy.config import compact_path
 from indy.config import expand_path
-from indy.config import setting_source
+from indy.config import resolve_setting
 from indy.repos import IndexTarget
 from indy.repos import all_index_targets
 from indy.repos import is_excluded
@@ -1546,18 +1544,19 @@ def get_dependencies(symbol_name: str, repo: str | None = None, direction: Depen
         conn.close()
 
 
-def describe_setting(name: str, value: str, env_var: str, key: str) -> dict:
+def describe_setting(key: str) -> dict:
     """One resolved setting: its value, the layer that supplied it, and whether it is there.
 
     `exists` is only meaningful for a path, so a non-path setting reports True rather than
     claiming a URL is missing.
     """
-    is_path = value.startswith(('/', '~'))
+    value, source = resolve_setting(key)
+    is_path = isinstance(SETTINGS[key].default, Path)
     return {
-        'name': name,
+        'name': key,
         'value': value,
-        'source': setting_source(env_var, key),
-        'exists': Path(value).expanduser().exists() if is_path else True,
+        'source': source,
+        'exists': Path(value).exists() if is_path else True,
     }
 
 
@@ -1568,11 +1567,7 @@ def describe_config() -> dict:
     yet is the normal state of a fresh install, not an error.
     """
     settings = [
-        describe_setting('data_dir', str(INDY_DIR), 'INDY_DIR', 'data_dir'),
-        describe_setting('repos_registry', str(REPOS_REGISTRY), 'INDY_REPOS_REGISTRY', 'repos_registry'),
-        describe_setting('exemplar_registry', str(EXEMPLAR_REGISTRY), 'INDY_EXEMPLAR_REGISTRY', 'exemplar_registry'),
-        describe_setting('ollama_host', OLLAMA_HOST, 'OLLAMA_HOST', 'ollama_host'),
-        describe_setting('ollama_model', OLLAMA_MODEL, 'OLLAMA_MODEL', 'ollama_model'),
+        *(describe_setting(key) for key in SETTINGS),
         {'name': 'overlay', 'value': str(overlay_path()), 'source': 'derived from data_dir', 'exists': overlay_path().exists()},
     ]
     return {
