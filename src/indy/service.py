@@ -257,6 +257,20 @@ def is_in_skip_dir(filepath: Path, root: Path) -> bool:
     return bool(SKIP_DIRS & set(filepath.relative_to(root).parts))
 
 
+def could_be_indexed(path: Path, root: Path, exclude: tuple[str, ...]) -> bool:
+    """Whether a path under root falls outside SKIP_DIRS and the root's excludes. Asks nothing of the disk."""
+    return not is_in_skip_dir(path, root) and not is_excluded(path.relative_to(root).as_posix(), exclude)
+
+
+def is_indexable(path: Path, root: Path, exclude: tuple[str, ...]) -> bool:
+    """Whether the index holds the file at path under root: a regular file that could_be_indexed and should_index both accept.
+
+    The full index and `indy watch` both decide through here. They differ only in how they
+    find candidates: git's listing or a walk, or a watch's events less what git ignores.
+    """
+    return could_be_indexed(path, root, exclude) and path.is_file() and should_index(path)
+
+
 def list_git_files(root: Path) -> list[str] | None:
     """Return relative paths from git (tracked + untracked, excluding gitignored).
     Returns None if root is not inside a git repo."""
@@ -278,28 +292,20 @@ def collect_indexable_files(root: Path, exclude: tuple[str, ...] = ()) -> list[P
     global SKIP_DIRS. Per-repo patterns are what a global set cannot express: a repo
     whose docs tree is 91% translations needs that tree dropped without dropping docs
     everywhere else.
+
+    git, or a walk where root is not a repo, only lists the candidates. is_indexable decides
+    each one.
     """
     git_files = list_git_files(root)
     if git_files is not None:
-        files = []
-        for rel_path in git_files:
-            filepath = root / rel_path
-            if is_excluded(rel_path, exclude):
-                continue
-            if filepath.exists() and not is_in_skip_dir(filepath, root) and should_index(filepath):
-                files.append(filepath)
-        return files
-
-    files = []
-    for dirpath, dirnames, filenames in root.walk():
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
-        for filename in filenames:
-            filepath = dirpath / filename
-            if is_excluded(str(filepath.relative_to(root)), exclude):
-                continue
-            if should_index(filepath):
-                files.append(filepath)
-    return files
+        candidates = [root / rel_path for rel_path in git_files]
+    else:
+        candidates = []
+        for dirpath, dirnames, filenames in root.walk():
+            # Only spares the walk a descent; is_indexable refuses these paths anyway.
+            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+            candidates += [dirpath / filename for filename in filenames]
+    return [path for path in candidates if is_indexable(path, root, exclude)]
 
 
 class IndexSession:
@@ -801,11 +807,6 @@ def is_worktree_event(path: Path) -> bool:
     return False
 
 
-def could_be_indexed(path: Path, root: LiveRoot) -> bool:
-    """Whether a path under root falls outside SKIP_DIRS and the root's excludes. Asks nothing of the disk."""
-    return not is_in_skip_dir(path, root.path) and not is_excluded(path.relative_to(root.path).as_posix(), root.exclude)
-
-
 def drop_gitignored(root: Path, paths: list[Path]) -> list[Path]:
     """paths without the ones root's gitignore rules exclude. Unchanged when root is not a git repo.
 
@@ -878,7 +879,7 @@ def update_overlay(conn: sqlite3.Connection, path: Path, root: LiveRoot) -> Live
     try:
         if not path.exists():
             return remove_from_overlay(conn, db_path, root)
-        if not path.is_file() or not should_index(path):
+        if not is_indexable(path, root.path, root.exclude):
             return None
         content = read_text(path)
         mtime = path.stat().st_mtime
@@ -1201,7 +1202,7 @@ def accepts_live_event(roots: list[LiveRoot]) -> Callable[[Path], bool]:
 
     def accepts(path: Path) -> bool:
         root = root_for(path, roots)
-        return root is not None and (is_worktree_event(path) or could_be_indexed(path, root))
+        return root is not None and (is_worktree_event(path) or could_be_indexed(path, root.path, root.exclude))
 
     return accepts
 
