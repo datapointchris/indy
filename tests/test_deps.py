@@ -161,6 +161,16 @@ def test_callees_resolve_for_every_name_deps_prints_or_offers(repo, symbol, expe
     assert callees(symbol) == expected
 
 
+def test_ownership_keeps_the_callers_and_callees_in_the_labels_it_selects(repo, monkeypatch):
+    """A reference row carries its file rather than its label, so `--owned` and `--reference` reach it through the manifest."""
+    monkeypatch.setattr(service, 'target_names', lambda owned: {'r'} if owned else {'owner/other'})
+    owned = service.get_dependencies('StepProvider.repair', owned=True)
+    reference = service.get_dependencies('StepProvider.repair', owned=False)
+    assert [row['source_symbol'] for row in owned['callers']] == ['StepProvider.retry', 'SystemConfigProvider.install']
+    assert [row['target_symbol'] for row in owned['callees']] == ['apply']
+    assert (reference['callers'], reference['callees']) == ([], [])
+
+
 def test_a_new_extractor_reaches_files_whose_content_did_not_change(repo, monkeypatch):
     """An unchanged file is skipped before embedding, so it would otherwise keep the old extractor's rows for good.
 

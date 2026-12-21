@@ -1266,10 +1266,12 @@ def search(
         conn.close()
 
 
-def search_symbol(name: str, repo: str | None = None) -> list[dict]:
+def search_symbol(name: str, repo: str | None = None, owned: bool | None = None) -> list[dict]:
+    repos = resolve_ownership_filter(owned)
     conn = get_read_db()
     try:
-        return located(get_chunks_by_symbol(conn, name, repo=repo))
+        rows = get_chunks_by_symbol(conn, name, repo=repo)
+        return located([row for row in rows if repos is None or row['repo'] in repos])
     finally:
         conn.close()
 
@@ -1521,7 +1523,12 @@ def find_callees(conn: sqlite3.Connection, symbol_name: str, repo: str | None = 
 DependencyDirection = Literal['callers', 'callees', 'both']
 
 
-def get_dependencies(symbol_name: str, repo: str | None = None, direction: DependencyDirection = 'both') -> dict:
+def get_dependencies(
+    symbol_name: str,
+    repo: str | None = None,
+    direction: DependencyDirection = 'both',
+    owned: bool | None = None,
+) -> dict:
     """Return callers and/or callees of a symbol from the reference table.
 
     direction='callers' → what calls symbol_name
@@ -1531,19 +1538,30 @@ def get_dependencies(symbol_name: str, repo: str | None = None, direction: Depen
     Any other direction raises ValueError, because an empty result would read as a symbol
     with no callers and no callees.
 
+    `owned` narrows to the files of the repos it selects, as it does for `search`. A
+    reference row carries its file rather than its label, so the label's files are read
+    from the manifest.
+
     `resolved_by_scip` names the repos whose callers scip-python resolved, where a missing
     caller means the type checker found none rather than that no rule matched.
     """
     if direction not in get_args(DependencyDirection):
         raise ValueError(f'direction is one of {", ".join(get_args(DependencyDirection))}, not {direction!r}')
+    repos = resolve_ownership_filter(owned)
     conn = get_read_db()
     try:
+        files = None if repos is None else {path for name in repos for path in get_repo_file_paths(conn, name)}
+
+        def in_scope(rows: list[dict]) -> list[dict]:
+            return rows if files is None else [row for row in rows if row['source_file'] in files]
+
         result: dict = {}
         if direction in ('callers', 'both'):
-            callers, result['resolved_by_scip'] = find_callers(conn, symbol_name, repo=repo)
-            result['callers'] = located(callers, key='source_file')
+            callers, resolved_by_scip = find_callers(conn, symbol_name, repo=repo)
+            result['resolved_by_scip'] = [name for name in resolved_by_scip if repos is None or name in repos]
+            result['callers'] = located(in_scope(callers), key='source_file')
         if direction in ('callees', 'both'):
-            result['callees'] = located(find_callees(conn, symbol_name, repo=repo), key='source_file')
+            result['callees'] = located(in_scope(find_callees(conn, symbol_name, repo=repo)), key='source_file')
         return result
     finally:
         conn.close()

@@ -118,9 +118,9 @@ Where `indy watch` runs, the line also counts the files saved since the scan, an
 watcher last wrote. Where the index was replaced after the watcher last compared its saves with it,
 the line says those saves are set aside.
 
-`--owned` reads only the repos registry, and `--reference` only the exemplar registry. With neither,
-a search covers everything, extra paths included. A result from a linked worktree carries
-`@branch`.
+`search`, `symbol` and `deps` each take `--owned`, which reads only the repos registry, and
+`--reference`, which reads only the exemplar registry. With neither, a read covers everything,
+extra paths included. A result from a linked worktree carries `@branch`.
 
 ## `deps` — callers by syntax everywhere, by type checker where scip-python ran
 

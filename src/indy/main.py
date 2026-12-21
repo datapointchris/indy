@@ -645,6 +645,20 @@ def print_hanging(lead: str, markup: str) -> None:
         console.print((first if i == 0 else hang) + line)
 
 
+# The scope flags of every read that ranges over labels, declared once so `search`, `symbol`
+# and `deps` spell, describe and resolve them alike.
+RepoOption = Annotated[str | None, typer.Option('--repo', '-r', help='Limit to this repo.')]
+OwnedOption = Annotated[bool, typer.Option('--owned', help='Limit to your own repos.')]
+ReferenceOption = Annotated[bool, typer.Option('--reference', help='Limit to reference repos.')]
+
+
+def ownership_scope(owned: bool, reference: bool) -> bool | None:
+    """`--owned` as True, `--reference` as False, neither as None, which reads every label."""
+    if owned and reference:
+        raise typer.BadParameter('cannot be combined with --reference.', param_hint="'--owned'")
+    return True if owned else (False if reference else None)
+
+
 @indy_app.command(
     'search',
     epilog=examples(
@@ -655,17 +669,15 @@ def print_hanging(lead: str, markup: str) -> None:
 )
 def search(
     query: str = typer.Argument(..., help='Natural language search query.'),
-    repo: str = typer.Option(None, '--repo', '-r', help='Limit search to this repo.'),
+    repo: RepoOption = None,
     language: str = typer.Option(None, '--language', '-l', help='Limit to file language (python, go, markdown…).'),
     limit: int = typer.Option(10, '--limit', '-n', min=1, help='Number of results to return.'),
-    owned: bool = typer.Option(False, '--owned', help='Only search your own repos.'),
-    reference: bool = typer.Option(False, '--reference', help='Only search reference repos.'),
+    owned: OwnedOption = False,
+    reference: ReferenceOption = False,
     as_json: bool = typer.Option(False, '--json', help='Output as JSON to stdout.'),
 ):
     """Semantic search across indexed code and notes."""
-    if owned and reference:
-        raise typer.BadParameter('cannot be combined with --reference.', param_hint="'--owned'")
-    ownership = True if owned else (False if reference else None)
+    ownership = ownership_scope(owned, reference)
     results = service.search(query, repo=repo, language=language, limit=limit, owned=ownership)
 
     for r in results:
@@ -695,13 +707,16 @@ def search(
 )
 def symbol(
     name: str = typer.Argument(..., help='Exact function or class name to look up.'),
-    repo: str = typer.Option(None, '--repo', '-r', help='Limit to this repo.'),
+    repo: RepoOption = None,
+    owned: OwnedOption = False,
+    reference: ReferenceOption = False,
     as_json: bool = typer.Option(False, '--json', help='Output as JSON to stdout.'),
 ):
     """Exact symbol lookup by function or class name — precise alternative to semantic search."""
-    results = service.search_symbol(name, repo=repo)
+    ownership = ownership_scope(owned, reference)
+    results = service.search_symbol(name, repo=repo, owned=ownership)
     if as_json:
-        print_json({'results': results, 'freshness': service.index_freshness(repo=repo)})
+        print_json({'results': results, 'freshness': service.index_freshness(repo=repo, owned=ownership)})
         return
 
     if not results:
@@ -712,7 +727,7 @@ def symbol(
         console.print(f'\n[bold cyan]{i}.[/bold cyan] {kind}[bold]{r["symbol_name"]}[/bold] — {r["file_path"]}{format_branch(r)}')
         print_snippet(r['text'])
 
-    print_freshness(repo=repo)
+    print_freshness(repo=repo, owned=ownership)
 
 
 @indy_app.command(
@@ -724,8 +739,10 @@ def symbol(
 )
 def deps(
     symbol_name: str = typer.Argument(..., help="A bare name, or 'Owner.member' for a method or a module's function."),
-    repo: str = typer.Option(None, '--repo', '-r', help='Limit to this repo.'),
+    repo: RepoOption = None,
     direction: Literal['callers', 'callees', 'both'] = typer.Option('both', '--direction', '-d', help='Which side of the graph to list.'),
+    owned: OwnedOption = False,
+    reference: ReferenceOption = False,
     as_json: bool = typer.Option(False, '--json', help='Output as JSON to stdout.'),
 ):
     """Find what calls a symbol or what it calls, using the Python reference graph.
@@ -739,9 +756,10 @@ def deps(
     Two more labels appear there: inferred (a call on a receiver only a type checker types,
     as a local assigned from a call), and override (a call to a method this one overrides).
     """
-    result = service.get_dependencies(symbol_name, repo=repo, direction=direction)
+    ownership = ownership_scope(owned, reference)
+    result = service.get_dependencies(symbol_name, repo=repo, direction=direction, owned=ownership)
     if as_json:
-        print_json({**result, 'freshness': service.index_freshness(repo=repo)})
+        print_json({**result, 'freshness': service.index_freshness(repo=repo, owned=ownership)})
         return
 
     callers = result.get('callers', [])
@@ -771,7 +789,7 @@ def deps(
                 target = escape(f'{module_prefix}{c["target_symbol"]}')
                 print_hanging('  ', f'[cyan]{target}[/cyan] — {escape(c["source_file"])}{format_branch(c)}')
 
-    print_freshness(repo=repo)
+    print_freshness(repo=repo, owned=ownership)
 
 
 @indy_app.command(

@@ -105,7 +105,8 @@ questions and need different fields.
 registries, because a clone commonly shares its name with a repo you own, and a collision puts
 that name in both the owned and reference sets so `--owned` returns a stranger's code.
 
-Search supports `--owned` / `--reference` to filter. Default is to search everything.
+`search`, `symbol` and `deps` take `--owned` / `--reference` to filter, declared once in
+main.py. Default is to read everything.
 
 ## What Gets Indexed
 
