@@ -28,11 +28,20 @@ class IndexTarget:
     exclude: tuple[str, ...] = ()
 
 
+class RegistryError(Exception):
+    """A registry file that exists and cannot be read as one."""
+
+
 def load_json_file(path: Path) -> dict:
     """Read a registry file, tolerating its absence so one missing file is not fatal."""
     if not path.exists():
         return {}
-    return json.loads(path.read_text())
+    try:
+        return json.loads(path.read_text())
+    except json.JSONDecodeError as exc:
+        raise RegistryError(
+            f'{path}: line {exc.lineno} is not valid JSON ({exc.msg}). `indy config show` names each registry indy reads.'
+        ) from exc
 
 
 def load_portfolio_repos() -> list[IndexTarget]:
@@ -46,7 +55,10 @@ def load_portfolio_repos() -> list[IndexTarget]:
     repos = load_json_file(REPOS_REGISTRY).get('repos', [])
     missing = [repo.get('name', '(unnamed)') for repo in repos if 'status' not in repo]
     if missing:
-        raise ValueError(f'{REPOS_REGISTRY}: status is required and is missing on: {", ".join(missing)}')
+        raise RegistryError(
+            f'{REPOS_REGISTRY}: status is required and is missing on: {", ".join(missing)}. '
+            'Add "status": "active" to each entry indy should index.'
+        )
 
     targets = []
     for repo in repos:

@@ -30,6 +30,7 @@ import indy.service as service
 from indy.charts import horizontal_bars
 from indy.charts import streamline
 from indy.repos import IndexTarget
+from indy.repos import RegistryError
 from indy.repos import TargetKind
 from indy.repos import all_index_targets
 from indy.repos import get_target_by_name
@@ -976,7 +977,8 @@ def main() -> None:
 
     Wraps the app so a machine with no index yet — the ordinary state of one that searches a
     snapshot a peer has not delivered — gets the sentence telling it what to do, rather than
-    a traceback out of the connection layer.
+    a traceback out of the connection layer. A registry file that cannot be read is answered
+    the same way.
 
     A fault in config.toml or $INDY_EXTRA_PATHS is found at import, before the app exists, so
     it is checked first. Every command resolves its paths from those settings, so none of
@@ -987,7 +989,7 @@ def main() -> None:
         sys.exit(1)
     try:
         indy_app()
-    except service.IndexNotFoundError as exc:
+    except (service.IndexNotFoundError, RegistryError) as exc:
         err_console.print(f'[red]{escape(str(exc))}[/red]', soft_wrap=True)
         sys.exit(1)
 

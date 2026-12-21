@@ -80,7 +80,7 @@ def test_a_repo_with_no_status_is_rejected(tmp_path, monkeypatch):
         ],
         exemplars=[],
     )
-    with pytest.raises(ValueError, match='undeclared'):
+    with pytest.raises(repos.RegistryError, match='undeclared'):
         repos.get_owned_repo_names()
 
 
