@@ -49,11 +49,9 @@ from indy.config import compact_path
 from indy.config import expand_path
 from indy.config import setting_source
 from indy.repos import IndexTarget
-from indy.repos import TargetKind
 from indy.repos import all_index_targets
-from indy.repos import get_exemplar_repo_names
-from indy.repos import get_owned_repo_names
 from indy.repos import is_excluded
+from indy.repos import target_names
 from indy.scip import SCIP_LINK_VERSION
 from indy.scip import ScipError
 from indy.scip import describe_environment
@@ -338,7 +336,7 @@ class IndexSession:
         working copy in. They describe the files as they were before this run, and the run may
         already have replaced some of those.
         """
-        if target.kind != TargetKind.OWNED:
+        if not target.kind.coverage.runs_scip_python:
             return self.index_path(target.path, target.name, on_progress=on_progress, exclude=target.exclude)
         try:
             result = self.index_path(target.path, target.name, on_progress=on_progress, exclude=target.exclude)
@@ -779,10 +777,11 @@ def live_roots() -> list[LiveRoot]:
     """
     roots = []
     for target in all_index_targets():
-        if target.kind == TargetKind.EXEMPLAR:
+        coverage = target.kind.coverage
+        if not coverage.watched:
             continue
         roots.append(LiveRoot(target.path, target.name, target.exclude))
-        if target.kind == TargetKind.OWNED:
+        if coverage.has_worktrees:
             roots += [LiveRoot(path, target.name, target.exclude, branch, target.path) for path, branch in list_worktrees(target.path)]
     return roots
 
@@ -1244,9 +1243,7 @@ def resolve_ownership_filter(owned: bool | None) -> set[str] | None:
     """Translate owned flag into a set of repo names to include, or None for no filter."""
     if owned is None:
         return None
-    if owned:
-        return get_owned_repo_names()
-    return get_exemplar_repo_names()
+    return target_names(owned)
 
 
 def search(

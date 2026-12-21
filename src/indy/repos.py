@@ -9,13 +9,41 @@ from indy.config import EXTRA_PATHS_RAW
 from indy.config import REPOS_REGISTRY
 
 
+@dataclass(frozen=True)
+class Coverage:
+    """What indy does with a target beyond indexing its files.
+
+    `owned` is True for the targets `--owned` searches, False for the ones `--reference`
+    searches, and None for a target that neither flag selects.
+    """
+
+    runs_scip_python: bool
+    watched: bool
+    has_worktrees: bool
+    owned: bool | None
+
+
 class TargetKind(StrEnum):
-    """Where a target came from, which decides whether scip-python and `indy watch` cover it."""
+    """Where a target came from. Its coverage says what that means for scip-python, `indy watch` and the ownership filters."""
 
     OWNED = 'owned'
     EXEMPLAR = 'exemplar'
     EXTRA = 'extra'
     PATH = 'path'
+
+    @property
+    def coverage(self) -> Coverage:
+        return KIND_COVERAGE[self]
+
+
+# Exemplar clones change only when pulled, which a full index covers, so the watch leaves them
+# out. A `--path` target is a one-off run, never a root the watch keeps current.
+KIND_COVERAGE: dict[TargetKind, Coverage] = {
+    TargetKind.OWNED: Coverage(runs_scip_python=True, watched=True, has_worktrees=True, owned=True),
+    TargetKind.EXEMPLAR: Coverage(runs_scip_python=False, watched=False, has_worktrees=False, owned=False),
+    TargetKind.EXTRA: Coverage(runs_scip_python=False, watched=True, has_worktrees=False, owned=None),
+    TargetKind.PATH: Coverage(runs_scip_python=False, watched=False, has_worktrees=False, owned=None),
+}
 
 
 @dataclass(frozen=True)
@@ -115,12 +143,9 @@ def get_target_by_name(name: str) -> IndexTarget | None:
     return None
 
 
-def get_owned_repo_names() -> set[str]:
-    return {target.name for target in load_portfolio_repos()}
-
-
-def get_exemplar_repo_names() -> set[str]:
-    return {target.name for target in load_exemplar_repos()}
+def target_names(owned: bool) -> set[str]:
+    """The names of every target whose kind `--owned` (True) or `--reference` (False) selects."""
+    return {target.name for target in all_index_targets() if target.kind.coverage.owned is owned}
 
 
 def is_excluded(relative_path: str, patterns: tuple[str, ...]) -> bool:

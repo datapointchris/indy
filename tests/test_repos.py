@@ -32,8 +32,8 @@ def test_same_name_in_both_registries_stays_distinct(tmp_path, monkeypatch):
         exemplars=[{'name': 'blog', 'path': str(theirs), 'owner': 'upstream'}],
     )
 
-    owned = repos.get_owned_repo_names()
-    exemplar = repos.get_exemplar_repo_names()
+    owned = repos.target_names(owned=True)
+    exemplar = repos.target_names(owned=False)
 
     assert owned == {'blog'}
     assert exemplar == {'upstream/blog'}
@@ -60,7 +60,7 @@ def test_dormant_repos_are_not_indexed(tmp_path, monkeypatch):
         ],
         exemplars=[],
     )
-    assert repos.get_owned_repo_names() == {'active'}
+    assert repos.target_names(owned=True) == {'active'}
 
 
 def test_a_repo_with_no_status_is_rejected(tmp_path, monkeypatch):
@@ -81,7 +81,7 @@ def test_a_repo_with_no_status_is_rejected(tmp_path, monkeypatch):
         exemplars=[],
     )
     with pytest.raises(repos.RegistryError, match='undeclared'):
-        repos.get_owned_repo_names()
+        repos.load_portfolio_repos()
 
 
 def test_missing_exemplar_file_is_not_fatal(tmp_path, monkeypatch):
@@ -89,8 +89,8 @@ def test_missing_exemplar_file_is_not_fatal(tmp_path, monkeypatch):
     repo.mkdir()
     write_registries(tmp_path, monkeypatch, portfolio=[{'name': 'example-repo', 'path': str(repo), 'status': 'active'}], exemplars=[])
     monkeypatch.setattr(repos, 'EXEMPLAR_REGISTRY', tmp_path / 'does-not-exist.json')
-    assert repos.get_exemplar_repo_names() == set()
-    assert repos.get_owned_repo_names() == {'example-repo'}
+    assert repos.target_names(owned=False) == set()
+    assert repos.target_names(owned=True) == {'example-repo'}
 
 
 def test_exemplar_carries_its_exclude_patterns(tmp_path, monkeypatch):
