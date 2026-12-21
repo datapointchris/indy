@@ -252,9 +252,9 @@ def index(
 
     if path:
         root = Path(path).expanduser().resolve()
-        if not root.exists():
-            err_console.print(f'[red]Path not found: {root}[/red]')
-            raise typer.Exit(1)
+        if not root.is_dir():
+            problem = 'is not a directory' if root.exists() else 'does not exist'
+            raise typer.BadParameter(f'{root} {problem}; --path takes a directory to index.', param_hint="'--path'")
         targets = [IndexTarget(name=root.name, path=root, kind=TargetKind.PATH)]
     elif repo:
         target = get_target_by_name(repo)
@@ -656,7 +656,7 @@ def search(
     query: str = typer.Argument(..., help='Natural language search query.'),
     repo: str = typer.Option(None, '--repo', '-r', help='Limit search to this repo.'),
     language: str = typer.Option(None, '--language', '-l', help='Limit to file language (python, go, markdown…).'),
-    limit: int = typer.Option(10, '--limit', '-n', help='Number of results to return.'),
+    limit: int = typer.Option(10, '--limit', '-n', min=1, help='Number of results to return.'),
     owned: bool = typer.Option(False, '--owned', help='Only search your own repos.'),
     reference: bool = typer.Option(False, '--reference', help='Only search reference repos.'),
     as_json: bool = typer.Option(False, '--json', help='Output as JSON to stdout.'),
