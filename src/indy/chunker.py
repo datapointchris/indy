@@ -1,33 +1,16 @@
 import ast
 import builtins
-from collections.abc import Callable
+import importlib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import partial
+from functools import cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-try:
-    import tree_sitter_go
-    import tree_sitter_lua
-    import tree_sitter_rust
-    import tree_sitter_typescript
+if TYPE_CHECKING:
     from tree_sitter import Language
     from tree_sitter import Node
     from tree_sitter import Parser
-
-    # Each entry builds a parser, so no tree-sitter name is read outside this branch.
-    TS_PARSERS: dict[str, Callable[[], Parser]] = {
-        'go': partial(Parser, Language(tree_sitter_go.language())),
-        'lua': partial(Parser, Language(tree_sitter_lua.language())),
-        'rust': partial(Parser, Language(tree_sitter_rust.language())),
-        'typescript': partial(Parser, Language(tree_sitter_typescript.language_typescript())),
-        'tsx': partial(Parser, Language(tree_sitter_typescript.language_tsx())),
-    }
-except ImportError:
-    # An empty table is the whole fallback: every lookup misses and sends the
-    # file to chunk_code. A separate availability flag cannot narrow the names
-    # this branch leaves unbound, which is how the NameError hid here.
-    TS_PARSERS = {}
 
 from indy.config import CODE_CHUNK_OVERLAP
 from indy.config import CODE_CHUNK_SIZE
@@ -122,7 +105,60 @@ def detect_language(file_path: str, content: str) -> str | None:
     return FILENAME_LANGUAGES.get(path.name) or shebang_language(content.partition('\n')[0])
 
 
-TS_EXTENSIONS = {'.go', '.ts', '.mts', '.cts', '.tsx', '.rs', '.lua'}
+@dataclass(frozen=True)
+class TreeSitterGrammar:
+    """One tree-sitter grammar: the suffixes it parses, where its language lives, and the nodes that become chunks.
+
+    `language` names the module and the function returning the grammar, loaded on first use,
+    so a machine without that package sends the file to chunk_code instead of failing import.
+    `chunk_nodes` maps each node type chunked whole to the symbol type its chunk carries.
+    When one matches, the walk stops there, so nested definitions are not chunked twice.
+    """
+
+    suffixes: tuple[str, ...]
+    language: tuple[str, str]
+    chunk_nodes: tuple[tuple[str, str], ...]
+
+
+TS_GRAMMARS = (
+    TreeSitterGrammar(('.go',), ('tree_sitter_go', 'language'), (('function_declaration', 'function'), ('method_declaration', 'method'))),
+    TreeSitterGrammar(
+        ('.ts', '.mts', '.cts'),
+        ('tree_sitter_typescript', 'language_typescript'),
+        (('function_declaration', 'function'), ('method_definition', 'method')),
+    ),
+    # A .tsx file is labeled typescript, and JSX needs a grammar of its own to parse.
+    TreeSitterGrammar(
+        ('.tsx',), ('tree_sitter_typescript', 'language_tsx'), (('function_declaration', 'function'), ('method_definition', 'method'))
+    ),
+    TreeSitterGrammar(('.rs',), ('tree_sitter_rust', 'language'), (('function_item', 'function'),)),
+    # `local function f`, `function M.f` and `function M:f`. A function assigned
+    # as a value, `M.f = function() end`, has no name to chunk it under.
+    TreeSitterGrammar(('.lua',), ('tree_sitter_lua', 'language'), (('function_declaration', 'function'),)),
+)
+
+TS_GRAMMAR_BY_SUFFIX = {suffix: grammar for grammar in TS_GRAMMARS for suffix in grammar.suffixes}
+
+
+@cache
+def ts_language(grammar: TreeSitterGrammar) -> 'Language | None':
+    """grammar's tree-sitter Language, or None where tree-sitter or the grammar's package is not installed."""
+    try:
+        from tree_sitter import Language
+
+        module, function = grammar.language
+        return Language(getattr(importlib.import_module(module), function)())
+    except ImportError:
+        return None
+
+
+def new_ts_parser(grammar: TreeSitterGrammar) -> 'Parser | None':
+    language = ts_language(grammar)
+    if language is None:
+        return None
+    from tree_sitter import Parser
+
+    return Parser(language)
 
 
 def chunk_file(file_path: str, content: str, repo: str) -> list[Chunk]:
@@ -132,7 +168,7 @@ def chunk_file(file_path: str, content: str, repo: str) -> list[Chunk]:
 
     if language == 'python':
         return chunk_python(file_path, content, repo)
-    elif ext in TS_EXTENSIONS:
+    elif ext in TS_GRAMMAR_BY_SUFFIX:
         return chunk_treesitter(file_path, content, repo, language)
     elif ext in DOC_EXTENSIONS:
         return chunk_prose(file_path, content, repo, language)
@@ -387,25 +423,6 @@ def chunk_config(file_path: str, content: str, repo: str, language: str | None) 
 
 # ── tree-sitter chunker ───────────────────────────────────────────────────────
 
-# Node types that become individual chunks. When a match is found, recursion
-# stops so nested functions aren't double-chunked.
-TS_EXTRACT_TYPES: dict[str, set[str]] = {
-    'go': {'function_declaration', 'method_declaration'},
-    'typescript': {'function_declaration', 'method_definition'},
-    'tsx': {'function_declaration', 'method_definition'},
-    'rust': {'function_item'},
-    # `local function f`, `function M.f` and `function M:f`. A function assigned
-    # as a value, `M.f = function() end`, has no name to chunk it under.
-    'lua': {'function_declaration'},
-}
-
-TS_SYMBOL_TYPE_MAP: dict[str, str] = {
-    'function_declaration': 'function',
-    'method_declaration': 'method',
-    'method_definition': 'method',
-    'function_item': 'function',
-}
-
 
 def ts_symbol_name(node: 'Node') -> str | None:
     name_node = node.child_by_field_name('name')
@@ -420,10 +437,10 @@ def ts_walk(
     file_path: str,
     repo: str,
     language: str | None,
-    extract_types: set[str],
+    chunk_nodes: dict[str, str],
     chunks: list[Chunk],
 ) -> None:
-    if node.type in extract_types:
+    if node.type in chunk_nodes:
         start = node.start_point[0]
         end = node.end_point[0] + 1
         text = '\n'.join(lines[start:end])
@@ -438,31 +455,28 @@ def ts_walk(
                     repo=repo,
                     language=language,
                     symbol_name=ts_symbol_name(node),
-                    symbol_type=TS_SYMBOL_TYPE_MAP.get(node.type, 'function'),
+                    symbol_type=chunk_nodes[node.type],
                 )
             )
         return  # don't recurse — avoids double-chunking nested definitions
 
     for child in node.children:
         if child.is_named:
-            ts_walk(child, lines, file_path, repo, language, extract_types, chunks)
+            ts_walk(child, lines, file_path, repo, language, chunk_nodes, chunks)
 
 
 def chunk_treesitter(file_path: str, content: str, repo: str, language: str | None) -> list[Chunk]:
     """AST chunking via tree-sitter for Go, TypeScript, Rust, and Lua.
     Falls back to recursive code splitter if tree-sitter packages are not installed."""
-    # .tsx files share the 'typescript' language label but need the tsx grammar
-    lang_key = 'tsx' if file_path.endswith('.tsx') else language
-    new_parser = TS_PARSERS.get(lang_key or '')
-    if new_parser is None:
+    grammar = TS_GRAMMAR_BY_SUFFIX.get(Path(file_path).suffix.lower())
+    parser = new_ts_parser(grammar) if grammar else None
+    if grammar is None or parser is None:
         return chunk_code(file_path, content, repo, language)
 
-    extract_types = TS_EXTRACT_TYPES.get(lang_key or '', set())
-    parser = new_parser()
     tree = parser.parse(bytes(content, 'utf-8'))
 
     chunks: list[Chunk] = []
-    ts_walk(tree.root_node, content.splitlines(), file_path, repo, language, extract_types, chunks)
+    ts_walk(tree.root_node, content.splitlines(), file_path, repo, language, dict(grammar.chunk_nodes), chunks)
 
     return chunks if chunks else chunk_code(file_path, content, repo, language)
 
