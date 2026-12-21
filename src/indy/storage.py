@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 from collections.abc import Collection
+from collections.abc import Sequence
 from pathlib import Path
 
 import sqlite_vec
@@ -132,6 +133,23 @@ def get_read_db() -> sqlite3.Connection:
     conn = open_base_readonly()
     attach_overlay(conn)
     return conn
+
+
+# The columns each content table carries in both stores, beside its id. Every insert into
+# them and both halves of each overlay view list their columns from these.
+INDEXED_FILE_COLUMNS = ('repo', 'file_path', 'language', 'mtime', 'content_hash', 'chunk_count', 'indexed_at', 'status')
+CHUNK_COLUMNS = ('file_path', 'repo', 'language', 'symbol_name', 'symbol_type', 'module', 'text')
+SYMBOL_REFERENCE_COLUMNS = ('source_file', 'source_symbol', 'target_symbol', 'target_module', 'ref_type')
+
+# A manifest row also records the extractor version that read the file, and an overlay row
+# the branch its worktree is on.
+BASE_FILE_COLUMNS = (*INDEXED_FILE_COLUMNS, 'extractor_version')
+OVERLAY_FILE_COLUMNS = (*BASE_FILE_COLUMNS, 'branch')
+
+
+def insert_statement(table: str, columns: Sequence[str]) -> str:
+    """An INSERT into table that binds each column by its name."""
+    return f'INSERT INTO {table} ({", ".join(columns)}) VALUES ({", ".join(":" + column for column in columns)})'
 
 
 CONTENT_SCHEMA = f"""
@@ -335,39 +353,43 @@ def open_overlay_db() -> sqlite3.Connection:
     return conn
 
 
+def qualified(alias: str, columns: Sequence[str]) -> str:
+    return ', '.join(f'{alias}.{column}' for column in columns)
+
+
 # Temp views named for the base's tables. SQLite resolves an unqualified name in the temp
 # schema before main, so every query in this module reads base and overlay as one store
 # without naming either. Overlay ids are negated, which keeps an id unique across both.
 # `indexed_file` leaves out extractor_version: no read uses it, and a base built before
 # the column existed would otherwise refuse the view.
-OVERLAY_VIEWS = """
+OVERLAY_VIEWS = f"""
     CREATE TEMP VIEW shadowed AS
         SELECT file_path FROM overlay.indexed_file
         UNION ALL
         SELECT file_path FROM overlay.tombstone;
 
     CREATE TEMP VIEW indexed_file AS
-        SELECT id, repo, file_path, language, mtime, content_hash, chunk_count, indexed_at, status, NULL AS branch
-        FROM main.indexed_file
-        WHERE file_path NOT IN (SELECT file_path FROM temp.shadowed)
+        SELECT b.id, {qualified('b', INDEXED_FILE_COLUMNS)}, NULL AS branch
+        FROM main.indexed_file b
+        WHERE b.file_path NOT IN (SELECT file_path FROM temp.shadowed)
         UNION ALL
-        SELECT -id, repo, file_path, language, mtime, content_hash, chunk_count, indexed_at, status, branch
-        FROM overlay.indexed_file;
+        SELECT -f.id, {qualified('f', INDEXED_FILE_COLUMNS)}, f.branch
+        FROM overlay.indexed_file f;
 
     CREATE TEMP VIEW chunk AS
-        SELECT id, file_path, repo, language, symbol_name, symbol_type, module, text, NULL AS branch
-        FROM main.chunk
-        WHERE file_path NOT IN (SELECT file_path FROM temp.shadowed)
+        SELECT b.id, {qualified('b', CHUNK_COLUMNS)}, NULL AS branch
+        FROM main.chunk b
+        WHERE b.file_path NOT IN (SELECT file_path FROM temp.shadowed)
         UNION ALL
-        SELECT -c.id, c.file_path, c.repo, c.language, c.symbol_name, c.symbol_type, c.module, c.text, f.branch
+        SELECT -c.id, {qualified('c', CHUNK_COLUMNS)}, f.branch
         FROM overlay.chunk c JOIN overlay.indexed_file f ON f.file_path = c.file_path;
 
     CREATE TEMP VIEW symbol_reference AS
-        SELECT id, source_file, source_symbol, target_symbol, target_module, ref_type, NULL AS branch
-        FROM main.symbol_reference
-        WHERE source_file NOT IN (SELECT file_path FROM temp.shadowed)
+        SELECT b.id, {qualified('b', SYMBOL_REFERENCE_COLUMNS)}, NULL AS branch
+        FROM main.symbol_reference b
+        WHERE b.source_file NOT IN (SELECT file_path FROM temp.shadowed)
         UNION ALL
-        SELECT -r.id, r.source_file, r.source_symbol, r.target_symbol, r.target_module, r.ref_type, f.branch
+        SELECT -r.id, {qualified('r', SYMBOL_REFERENCE_COLUMNS)}, f.branch
         FROM overlay.symbol_reference r JOIN overlay.indexed_file f ON f.file_path = r.source_file;
 """
 
@@ -451,14 +473,8 @@ def clear_overlay_file(conn: sqlite3.Connection, file_path: str) -> bool:
 
 
 def insert_overlay_file(conn: sqlite3.Connection, data: dict) -> None:
-    conn.execute(
-        """
-        INSERT INTO indexed_file
-            (repo, file_path, language, mtime, content_hash, chunk_count, indexed_at, status, extractor_version, branch)
-        VALUES (:repo, :file_path, :language, :mtime, :content_hash, :chunk_count, :indexed_at, 'ok', :extractor_version, :branch)
-        """,
-        data,
-    )
+    """An overlay manifest row. The overlay holds only files it indexed, so each one's status is ok."""
+    conn.execute(insert_statement('indexed_file', OVERLAY_FILE_COLUMNS), {**data, 'status': 'ok'})
 
 
 def mark_overlay_updated(conn: sqlite3.Connection, updated_at: str) -> None:
@@ -616,22 +632,8 @@ def get_indexed_file(conn: sqlite3.Connection, file_path: str) -> dict | None:
 
 
 def upsert_indexed_file(conn: sqlite3.Connection, data: dict) -> None:
-    conn.execute(
-        """
-        INSERT INTO indexed_file (repo, file_path, language, mtime, content_hash, chunk_count, indexed_at, status, extractor_version)
-        VALUES (:repo, :file_path, :language, :mtime, :content_hash, :chunk_count, :indexed_at, :status, :extractor_version)
-        ON CONFLICT (file_path) DO UPDATE SET
-            repo         = excluded.repo,
-            language     = excluded.language,
-            mtime        = excluded.mtime,
-            content_hash = excluded.content_hash,
-            chunk_count  = excluded.chunk_count,
-            indexed_at   = excluded.indexed_at,
-            status       = excluded.status,
-            extractor_version = excluded.extractor_version
-        """,
-        data,
-    )
+    updates = ', '.join(f'{column} = excluded.{column}' for column in BASE_FILE_COLUMNS if column != 'file_path')
+    conn.execute(f'{insert_statement("indexed_file", BASE_FILE_COLUMNS)} ON CONFLICT (file_path) DO UPDATE SET {updates}', data)
 
 
 def set_extractor_version(conn: sqlite3.Connection, file_path: str, version: int) -> None:
@@ -651,13 +653,7 @@ def delete_file_chunks(conn: sqlite3.Connection, file_path: str) -> None:
 
 def insert_chunk(conn: sqlite3.Connection, data: dict) -> int:
     """Insert a chunk row and return its new id."""
-    cursor = conn.execute(
-        """
-        INSERT INTO chunk (file_path, repo, language, symbol_name, symbol_type, module, text)
-        VALUES (:file_path, :repo, :language, :symbol_name, :symbol_type, :module, :text)
-        """,
-        data,
-    )
+    cursor = conn.execute(insert_statement('chunk', CHUNK_COLUMNS), data)
     return cursor.lastrowid  # type: ignore[return-value]
 
 
@@ -887,13 +883,7 @@ def delete_file_references(conn: sqlite3.Connection, file_path: str) -> None:
 
 
 def insert_references(conn: sqlite3.Connection, refs: list[dict]) -> None:
-    conn.executemany(
-        """
-        INSERT INTO symbol_reference (source_file, source_symbol, target_symbol, target_module, ref_type)
-        VALUES (:source_file, :source_symbol, :target_symbol, :target_module, :ref_type)
-        """,
-        refs,
-    )
+    conn.executemany(insert_statement('symbol_reference', SYMBOL_REFERENCE_COLUMNS), refs)
 
 
 VALUE_USE = "sr.ref_type IN ('call', 'reference')"
@@ -1083,11 +1073,7 @@ def replace_scip_index(conn: sqlite3.Connection, state: dict, rows: dict[str, li
         for table in SCIP_ROW_TABLES:
             batch = rows.get(table, [])
             if batch:
-                columns = list(batch[0])
-                conn.executemany(
-                    f'INSERT INTO {table} ({", ".join(columns)}) VALUES ({", ".join(":" + column for column in columns)})',
-                    batch,
-                )
+                conn.executemany(insert_statement(table, list(batch[0])), batch)
         conn.execute(
             """
             INSERT INTO scip_index (repo, indexed_at, status, reason, fingerprint, document_count, reference_count, seconds)

@@ -26,6 +26,7 @@ from typing import get_args
 import httpx2
 
 from indy.chunker import EXTRACTOR_VERSION
+from indy.chunker import Chunk
 from indy.chunker import chunk_file
 from indy.chunker import detect_language
 from indy.chunker import extract_references
@@ -431,6 +432,42 @@ def prune_missing_files(conn: sqlite3.Connection, repo_name: str, root: Path) ->
     return len(stale)
 
 
+def embed_missing(chunks: list[Chunk], vectors: dict[str, bytes | list[float]]) -> int:
+    """Embed each chunk whose text vectors holds no vector yet, into vectors. Returns how many were embedded.
+
+    An embedding depends only on its text and the model, so a text already in vectors, or
+    repeated within the file, is embedded once.
+    """
+    embedded = 0
+    for chunk in chunks:
+        if chunk.text not in vectors:
+            vectors[chunk.text] = embed_text(chunk.text)
+            embedded += 1
+    return embedded
+
+
+def insert_chunks(
+    conn: sqlite3.Connection,
+    db_path: str,
+    label: str,
+    language: str | None,
+    chunks: list[Chunk],
+    vectors: dict[str, bytes | list[float]],
+) -> None:
+    """Write one file's chunk rows, each with the vector vectors holds for its text. The base and the overlay both write through here."""
+    for chunk in chunks:
+        row = {
+            'file_path': db_path,
+            'repo': label,
+            'language': language,
+            'symbol_name': chunk.symbol_name,
+            'symbol_type': chunk.symbol_type,
+            'module': chunk.module,
+            'text': chunk.text,
+        }
+        insert_chunk_embedding(conn, insert_chunk(conn, row), vectors[chunk.text])
+
+
 def replace_references(conn: sqlite3.Connection, db_path: str, content: str) -> None:
     """Swap a file's symbol_reference rows for ones extracted from content."""
     delete_file_references(conn, db_path)
@@ -525,23 +562,10 @@ def index_into(
                 delete_file_chunks(conn, db_path)
                 replace_references(conn, db_path, content)
 
-                file_chunks_added = 0
-                for chunk in chunks:
-                    embedding = embed_text(chunk.text)
-                    chunk_id = insert_chunk(
-                        conn,
-                        {
-                            'file_path': db_path,
-                            'repo': repo_name,
-                            'language': language,
-                            'symbol_name': chunk.symbol_name,
-                            'symbol_type': chunk.symbol_type,
-                            'module': chunk.module,
-                            'text': chunk.text,
-                        },
-                    )
-                    insert_chunk_embedding(conn, chunk_id, embedding)
-                    file_chunks_added += 1
+                vectors: dict[str, bytes | list[float]] = {}
+                embed_missing(chunks, vectors)
+                insert_chunks(conn, db_path, repo_name, language, chunks, vectors)
+                file_chunks_added = len(chunks)
 
                 upsert_indexed_file(
                     conn,
@@ -913,32 +937,13 @@ def update_overlay(conn: sqlite3.Connection, path: Path, root: LiveRoot) -> Live
         return None
 
     chunks = chunk_file(db_path, content, root.label)
-    embedded = 0
-    for chunk in chunks:
-        if chunk.text not in vectors:
-            vectors[chunk.text] = embed_text(chunk.text)
-            embedded += 1
+    embedded = embed_missing(chunks, vectors)
     language = detect_language(str(path), content)
     now = dt.datetime.now(dt.UTC).isoformat()
 
     clear_overlay_file(conn, db_path)
-    for chunk in chunks:
-        chunk_id = insert_chunk(
-            conn,
-            {
-                'file_path': db_path,
-                'repo': root.label,
-                'language': language,
-                'symbol_name': chunk.symbol_name,
-                'symbol_type': chunk.symbol_type,
-                'module': chunk.module,
-                'text': chunk.text,
-            },
-        )
-        insert_chunk_embedding(conn, chunk_id, vectors[chunk.text])
-    refs = extract_references(db_path, content)
-    if refs:
-        insert_references(conn, [asdict(r) for r in refs])
+    insert_chunks(conn, db_path, root.label, language, chunks, vectors)
+    replace_references(conn, db_path, content)
     insert_overlay_file(
         conn,
         {
