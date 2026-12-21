@@ -53,7 +53,6 @@ from indy.repos import TargetKind
 from indy.repos import all_index_targets
 from indy.repos import get_exemplar_repo_names
 from indy.repos import get_owned_repo_names
-from indy.repos import get_target_by_name
 from indy.repos import is_excluded
 from indy.scip import SCIP_LINK_VERSION
 from indy.scip import ScipError
@@ -616,27 +615,6 @@ def index_path(
     """Index one path as a session of its own."""
     with index_session(on_stage=on_stage) as session:
         return session.index_path(root, repo_name, on_progress=on_progress, exclude=exclude)
-
-
-def index_repo(
-    repo_name: str,
-    on_progress: ProgressCallback | None = None,
-    on_stage: StageCallback | None = None,
-) -> dict:
-    target = get_target_by_name(repo_name)
-    if target is None:
-        raise ValueError(f'Repo {repo_name!r} not found in active repos')
-    with index_session(on_stage=on_stage) as session:
-        return session.index_target(target, on_progress=on_progress)
-
-
-def index_all(
-    on_progress: ProgressCallback | None = None,
-    on_stage: StageCallback | None = None,
-) -> list[dict]:
-    """Index every target: portfolio repos, exemplar clones, and configured extra paths."""
-    with index_session(on_stage=on_stage) as session:
-        return [session.index_target(target, on_progress=on_progress) for target in all_index_targets()]
 
 
 NO_VENV_REASON = 'no .venv, and scip-python needs the project installed in one to name its modules'
@@ -1382,21 +1360,6 @@ def repo_scan_history(repo: str, limit: int = 20) -> list[dict]:
         return get_repo_scan_history(conn, repo, limit=limit)
     finally:
         conn.close()
-
-
-def refresh(repo: str | None = None) -> dict:
-    """Incremental re-index. Only re-embeds files whose content hash changed."""
-    if repo:
-        result = index_repo(repo)
-        return result
-    results = index_all()
-    return {
-        'repos_refreshed': len(results),
-        'files_updated': sum(r['files_updated'] for r in results),
-        'files_pruned': sum(r['files_pruned'] for r in results),
-        'chunks_added': sum(r['chunks_added'] for r in results),
-        'errors': [r['error'] for r in results if r['error']],
-    }
 
 
 def clear_errors(on_stage: StageCallback | None = None) -> int:
