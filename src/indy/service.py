@@ -334,10 +334,9 @@ def index_session(on_stage: StageCallback | None = None) -> Iterator[IndexSessio
     """Open a working copy, yield a session that writes to it, and swap it in when it ends.
 
     An interrupt swaps in what the run managed, rather than discarding it. Every file is
-    committed as it is embedded, so the working copy is a complete database at every moment
-    — throwing it away would mean a run stopped at hour three had done nothing at all, which
-    is what building into a copy cost until this was handled. Ctrl-C is the ordinary way to
-    stop a long index, not an error.
+    committed as it is embedded, so the working copy is a complete database at every moment.
+    Throwing it away would mean a run stopped at hour three had done nothing at all. Ctrl-C is
+    the ordinary way to stop a long index, not an error.
 
     A failure to open or commit is different: nothing partial is left behind, and the index
     stays exactly as it was, having never been opened for writing.

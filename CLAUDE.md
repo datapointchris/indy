@@ -66,10 +66,9 @@ whole database to delete a few rows is disproportionate, and it is the price of 
 no second write path.
 
 **Searching cannot modify it.** Reads go through `get_read_db`, which opens `mode=ro`. A
-normal connection to a WAL database writes to the main file when the last connection closes,
-because SQLite runs a passive checkpoint — so a plain `indy search` used to modify the file,
-and on the machines whose copy a syncer maintained, every search made that copy diverge from
-the one it had been sent.
+read-write connection to a WAL database writes to the main file when the last connection
+closes, because SQLite runs a passive checkpoint. A search through one would change the file
+a syncer ships, so every search would make a machine's copy diverge from the one it was sent.
 
 Together these give the syncer a file that is never half-written and only ever changes whole.
 A finished index is in delete journal mode, so it is complete on its own with no sidecar to
@@ -78,11 +77,10 @@ lose, and a read leaves it byte-identical.
 **Why not write it incrementally.** WAL mode does not hold `indy.db` still: autocheckpoints
 rewrite pages throughout a run, so a syncer hashing a multi-gigabyte file over minutes ships
 blocks read at different moments and the peer assembles a database that never existed at any
-instant. Nothing reports it — SQLite validates nothing on open and only errors on a page it
-actually reads, so the damage accumulates unseen. Syncing `indy.db` with only the `-wal` and
-`-shm` sidecars excluded ran for months, corrupted the index on every machine, and first said
-so twelve days later as `database disk image is malformed`. By then `index_run` was returning
-rows of chunk text and no copy on any machine was salvageable.
+instant. Nothing reports it. SQLite validates nothing on open and errors only on a page it
+actually reads, as `database disk image is malformed`, so the damage accumulates unseen until
+a query reaches it. Excluding the `-wal` and `-shm` sidecars from the sync does not help,
+because the main file itself is what changes under the syncer.
 
 The costs are deliberate: a run copies the whole database up front, which is noise against a
 multi-hour run and disproportionate for one small repo, and results appear all at once at the
@@ -91,9 +89,9 @@ built from.
 
 **An interrupt swaps in what the run managed.** Ctrl-C is how a long index gets stopped, and
 every file is committed as it is embedded, so the working copy is a complete database at that
-moment. Discarding it lost hours of work and left no trace the run happened at all — the
-`index_run` rows live in the working copy too — so the next run correctly found nothing
-indexed and offered to re-embed every file.
+moment. Discarding it would throw away every file embedded so far and leave no trace the run
+happened, since the `index_run` rows live in the working copy too. The next run would then
+find nothing indexed and re-embed every file.
 
 ## Two Registries
 

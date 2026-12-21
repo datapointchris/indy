@@ -112,12 +112,12 @@ def discard_sidecars(db_path: Path) -> None:
 def open_base_readonly() -> sqlite3.Connection:
     """Open the index read-only, at the same path a write would use, and nothing beside it.
 
-    Read-only is a correctness requirement rather than an optimization. A normal connection
-    to a WAL database writes to the main file when the last connection closes — SQLite runs
-    a passive checkpoint — so on a machine that only ever searches, `indy search` still
-    modified the file, and every search made that machine's copy diverge from the one a
-    syncer had sent it. Against a finished index, which is in delete journal mode, a
-    read-only connection writes nothing and creates no sidecar at all.
+    Read-only is a correctness requirement rather than an optimization. A read-write
+    connection to a WAL database writes to the main file when the last connection closes,
+    because SQLite runs a passive checkpoint. A search through one would change the file on a
+    machine that only ever searches, so its copy would diverge from the one a syncer sent it.
+    Against a finished index, which is in delete journal mode, a read-only connection writes
+    nothing and creates no sidecar at all.
     """
     if not DB_PATH.exists():
         raise IndexNotFoundError(f'No index at {DB_PATH}. Run `indy index`, or wait for a peer to deliver one.')
