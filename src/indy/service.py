@@ -244,6 +244,14 @@ def compute_content_hash(content: str) -> str:
     return hashlib.sha256(content.encode()).hexdigest()
 
 
+def root_prefix(root: Path) -> str:
+    """The stored-path prefix every file under root carries: its compacted path and one trailing slash.
+
+    The slash is what keeps `~/src/app` from also matching `~/src/app-old`.
+    """
+    return compact_path(str(root)).rstrip('/') + '/'
+
+
 def is_in_skip_dir(filepath: Path, root: Path) -> bool:
     """Check if any path component between root and filepath is in SKIP_DIRS."""
     return bool(SKIP_DIRS & set(filepath.relative_to(root).parts))
@@ -411,10 +419,8 @@ def prune_missing_files(conn: sqlite3.Connection, repo_name: str, root: Path) ->
     its rows until it is deleted, which leaves stale content rather than losing live
     content.
     """
-    prefix = compact_path(str(root)).rstrip('/')
-    stale = [
-        path for path in get_repo_file_paths(conn, repo_name) if path.startswith(f'{prefix}/') and not Path(expand_path(path)).exists()
-    ]
+    prefix = root_prefix(root)
+    stale = [path for path in get_repo_file_paths(conn, repo_name) if path.startswith(prefix) and not Path(expand_path(path)).exists()]
     for path in stale:
         delete_file_chunks(conn, path)
         delete_file_references(conn, path)
@@ -971,7 +977,7 @@ def stale_live_paths(root: LiveRoot) -> list[Path]:
     files = collect_indexable_files(root.path, root.exclude)
     if not files:
         return []
-    prefix = compact_path(str(root.path)).rstrip('/') + '/'
+    prefix = root_prefix(root.path)
     with base_reader() as base:
         if base is None:
             return []
@@ -1036,7 +1042,7 @@ def warm_model() -> None:
 
 def drop_worktree(conn: sqlite3.Connection, root: Path) -> int:
     """Remove every overlay row under a worktree that no longer exists. Returns the file count."""
-    paths = get_overlay_paths(conn, compact_path(str(root)).rstrip('/') + '/')
+    paths = get_overlay_paths(conn, root_prefix(root))
     for path in paths:
         clear_overlay_file(conn, path)
     conn.commit()
@@ -1210,7 +1216,7 @@ def reconcile_worktrees(before: list[LiveRoot], after: list[LiveRoot], on_note: 
         for path in was.keys() & now.keys():
             branch = now[path].branch
             if branch is not None and branch != was[path].branch:
-                set_overlay_branch(conn, compact_path(str(path)).rstrip('/') + '/', branch)
+                set_overlay_branch(conn, root_prefix(path), branch)
                 conn.commit()
 
 
