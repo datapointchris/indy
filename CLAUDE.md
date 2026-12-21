@@ -164,9 +164,10 @@ EOF
 - **KNN oversample + Python filter** — vec0 MATCH can't filter on metadata; oversample 20× then
   filter by repo/language in Python.
 - **`service.embed_text` is the one door to ollama, and it checks the vector, not only the
-  status.** A 200 with an empty `embeddings` list, or a vector whose width is not
-  `EMBEDDING_DIM`, raises a `RuntimeError` naming the model. Indexing records that against the
-  file for `indy errors`, and a search exits on it. `warm_model` also posts to ollama and
+  status.** An unreachable server, a non-200 answer, a 200 with an empty `embeddings` list,
+  or a vector whose width is not `EMBEDDING_DIM` each raise `EmbeddingError`, naming the host
+  or the model. Indexing records that against the file for `indy errors`, and a search prints
+  it and exits 1. `warm_model` also posts to ollama and
   discards the response, so nothing it receives is checked.
 - **No git post-commit hook** — `indy watch` sees every save, committed or not, and a
   scheduled `indy index` rebuilds the base. Per-repo hook management adds maintenance

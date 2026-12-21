@@ -168,30 +168,51 @@ class IndexStage(StrEnum):
 StageCallback = Callable[[IndexStage], None]
 
 
+EMBED_TIMEOUT_SECONDS = 30.0
+
+
+class EmbeddingError(Exception):
+    """ollama could not be reached, or did not return a vector the index can store."""
+
+
 def embed_text(text: str) -> list[float]:
     """One vector for `text`, at the width the vector table stores.
 
-    Every embedding indexing, `watch` and `search` make comes through here. A 200 says the
-    request was served, not that it produced a usable vector: an empty `embeddings` list
-    would otherwise surface as an IndexError, and a model of another width as a sqlite-vec
-    dimension error on insert, and neither names the model. So the shape is checked here,
-    and the failure is recorded against the file as `indy errors` shows it.
+    Every embedding indexing, `watch` and `search` make comes through here, and every way it
+    can fail raises EmbeddingError. The request is guarded down to httpx2's base exception, so
+    a stopped server reads as a sentence naming ollama rather than a transport traceback.
+    A 200 says the request was served, not that it produced a usable vector: an empty
+    `embeddings` list would otherwise surface as an IndexError, and a model of another width
+    as a sqlite-vec dimension error on insert, and neither names the model. So the shape is
+    checked here, and the failure is recorded against the file as `indy errors` shows it.
     """
-    response = httpx2.post(
-        f'{OLLAMA_HOST}/api/embed',
-        json={'model': OLLAMA_MODEL, 'input': text},
-        timeout=30.0,
-    )
+    try:
+        response = httpx2.post(
+            f'{OLLAMA_HOST}/api/embed',
+            json={'model': OLLAMA_MODEL, 'input': text},
+            timeout=EMBED_TIMEOUT_SECONDS,
+        )
+    except httpx2.HTTPError as exc:
+        if isinstance(exc, (httpx2.ConnectError, httpx2.ConnectTimeout)):
+            problem = f'Cannot reach ollama at {OLLAMA_HOST}'
+        elif isinstance(exc, httpx2.TimeoutException):
+            problem = f'ollama at {OLLAMA_HOST} did not answer within {EMBED_TIMEOUT_SECONDS:.0f}s'
+        else:
+            problem = f'The embed request to ollama at {OLLAMA_HOST} failed: {exc}'
+        raise EmbeddingError(
+            f'{problem}. Start it with `ollama serve`, or set ollama_host; `indy config show` prints the value in use.'
+        ) from exc
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = {}
     if response.status_code != 200:
-        try:
-            body = response.json().get('error', response.text)
-        except Exception:
-            body = response.text
-        raise RuntimeError(f'embedding failed ({response.status_code}): {body}')
-    embeddings = response.json().get('embeddings') or [[]]
+        body = payload.get('error', response.text) if isinstance(payload, dict) else response.text
+        raise EmbeddingError(f'ollama at {OLLAMA_HOST} refused to embed with {OLLAMA_MODEL} ({response.status_code}): {body}')
+    embeddings = (payload.get('embeddings') if isinstance(payload, dict) else None) or [[]]
     vector: list[float] = embeddings[0]
     if len(vector) != EMBEDDING_DIM:
-        raise RuntimeError(f'{OLLAMA_MODEL} returned a {len(vector)}-dimension embedding, and the index stores {EMBEDDING_DIM}')
+        raise EmbeddingError(f'{OLLAMA_MODEL} returned a {len(vector)}-dimension embedding, and the index stores {EMBEDDING_DIM}')
     return vector
 
 
@@ -1251,9 +1272,10 @@ def search(
     owned: bool | None = None,
 ) -> list[dict]:
     repos = resolve_ownership_filter(owned)
-    embedding = embed_text(query)
+    # Opened first, so a machine with no index hears that before anything about ollama.
     conn = get_read_db()
     try:
+        embedding = embed_text(query)
         return located(search_chunks(conn, embedding, repo=repo, language=language, limit=limit, repos=repos))
     finally:
         conn.close()

@@ -977,8 +977,8 @@ def main() -> None:
 
     Wraps the app so a machine with no index yet — the ordinary state of one that searches a
     snapshot a peer has not delivered — gets the sentence telling it what to do, rather than
-    a traceback out of the connection layer. A registry file that cannot be read is answered
-    the same way.
+    a traceback out of the connection layer. A registry file that cannot be read, and an
+    ollama that cannot embed a query, are answered the same way.
 
     A fault in config.toml or $INDY_EXTRA_PATHS is found at import, before the app exists, so
     it is checked first. Every command resolves its paths from those settings, so none of
@@ -989,7 +989,7 @@ def main() -> None:
         sys.exit(1)
     try:
         indy_app()
-    except (service.IndexNotFoundError, RegistryError) as exc:
+    except (service.IndexNotFoundError, service.EmbeddingError, RegistryError) as exc:
         err_console.print(f'[red]{escape(str(exc))}[/red]', soft_wrap=True)
         sys.exit(1)
 
