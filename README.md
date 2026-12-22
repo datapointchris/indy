@@ -300,8 +300,9 @@ In a git repo, the files are the ones `git ls-files` lists, tracked and untracke
 is respected. Other paths fall back to a directory walk. Either way, three constants in
 `src/indy/config.py` decide what is always skipped. `SKIP_DIRS` names directories, such as `.git` and
 `node_modules`, that are dropped wherever they appear in a path. `SKIP_FILES` names files, mostly
-lock files, matched by exact name, so a lock file it does not name is indexed.
-`MAX_FILE_SIZE_BYTES` is the size above which a file is left out.
+lock files, matched by exact name. A lock file it does not name is indexed only when indy indexes
+its suffix. So `pnpm-lock.yaml` is indexed, and `poetry.lock` is not. `MAX_FILE_SIZE_BYTES` is the
+size above which a file is left out.
 
 ## Where it writes — one portable file, and a cache nothing syncs
 
