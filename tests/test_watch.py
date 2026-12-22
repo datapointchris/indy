@@ -129,6 +129,23 @@ def test_a_worktree_indexes_under_its_branch_and_its_rows_go_with_it(repo, watch
     assert watching == []
 
 
+def test_a_watch_starting_late_drops_a_removed_worktree_and_relabels_a_switched_one(repo, tmp_path):
+    """Both changed while nothing watched, so only the overlay's own rows say either worktree was ever there."""
+    removed, switched = tmp_path / 'removed', tmp_path / 'switched'
+    for tree in (removed, switched):
+        git(repo, 'worktree', 'add', '-q', '-b', tree.name, str(tree))
+        (tree / 'tools.py').write_text('def paint():\n    return 5\n')
+    with running_watch():
+        eventually(lambda: symbols('paint') == [(str(removed / 'tools.py'), 'removed'), (str(switched / 'tools.py'), 'switched')])
+
+    git(repo, 'worktree', 'remove', '--force', str(removed))
+    git(switched, 'checkout', '-q', '-b', 'renamed')
+
+    with running_watch() as problems:
+        eventually(lambda: symbols('paint') == [(str(switched / 'tools.py'), 'renamed')])
+    assert problems == []
+
+
 def test_an_edit_or_checkout_in_the_main_checkout_while_a_worktree_exists_rechecks_the_worktree_copy(repo, watching, tmp_path):
     """The worktree's copy is held only while it differs from the main checkout's, so a change on either side decides it."""
     tree = tmp_path / 'tree'

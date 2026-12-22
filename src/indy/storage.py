@@ -527,14 +527,9 @@ def get_paths_extracted_by_another_version(conn: sqlite3.Connection, prefix: str
     return {row[0] for row in rows}
 
 
-def get_overlay_paths(conn: sqlite3.Connection, prefix: str) -> list[str]:
-    """Every path the overlay holds under a prefix, as rows or as a tombstone."""
-    rows = conn.execute(
-        'SELECT file_path FROM indexed_file WHERE substr(file_path, 1, ?) = ?'
-        ' UNION SELECT file_path FROM tombstone WHERE substr(file_path, 1, ?) = ?',
-        (len(prefix), prefix, len(prefix), prefix),
-    )
-    return [row[0] for row in rows]
+def get_worktree_paths(conn: sqlite3.Connection) -> list[str]:
+    """Every file the overlay holds for a linked worktree. A tombstone is never one, since the base holds no worktree."""
+    return [row[0] for row in conn.execute('SELECT file_path FROM indexed_file WHERE branch IS NOT NULL')]
 
 
 def set_overlay_branch(conn: sqlite3.Connection, prefix: str, branch: str) -> int:

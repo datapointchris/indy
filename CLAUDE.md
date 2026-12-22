@@ -129,7 +129,8 @@ than by any directory convention. A worktree file indexes under the repo's label
 its branch, and only while it differs from the main checkout's copy. An identical copy would
 return every hit twice. Either copy can change which side of that line it is on, so a save
 in the main checkout re-checks the same file in each of its worktrees. A removed worktree's
-rows drop when git stops listing it.
+rows drop when git stops listing it. For a worktree removed while no watch ran, that is the
+start of the next one.
 
 Active repos from `repos_registry`, exemplar clones from `exemplar_registry`, plus any
 `[[extra_paths]]` in config.toml. All three default to nothing outside indy's own XDG dirs —

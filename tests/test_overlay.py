@@ -102,6 +102,11 @@ def save(conn, root: service.LiveRoot, name: str, content: str | None) -> servic
     return service.update_overlay(conn, path, root)
 
 
+def held_paths(conn) -> list[str]:
+    """Every path the overlay holds, as rows or as a tombstone."""
+    return [row[0] for row in conn.execute('SELECT file_path FROM indexed_file UNION SELECT file_path FROM tombstone')]
+
+
 def symbols(name: str) -> list[tuple[str, str | None]]:
     return sorted((r['file_path'], r['branch']) for r in service.search_symbol(name))
 
@@ -137,7 +142,7 @@ def test_a_file_saved_back_to_its_indexed_content_leaves_the_overlay(repo, overl
     change = save(overlay, root, 'tools.py', TOOLS)
 
     assert change is not None and change.action == 'restored'
-    assert storage.get_overlay_paths(overlay, '') == []
+    assert held_paths(overlay) == []
     assert symbols('render') == [(str(repo / 'tools.py'), None)]
 
 
@@ -169,7 +174,7 @@ def test_a_full_index_empties_the_overlay_of_every_file_it_covered(repo, overlay
 
     service.index_path(repo, 'r')
 
-    assert storage.get_overlay_paths(overlay, '') == [str(worktree / 'tools.py')]
+    assert held_paths(overlay) == [str(worktree / 'tools.py')]
     assert symbols('paint') == [(str(repo / 'tools.py'), None)]
     assert symbols('doomed') == []
 
@@ -181,7 +186,7 @@ def test_a_full_index_that_read_a_newer_save_takes_the_file_back_from_the_overla
 
     service.index_path(repo, 'r')
 
-    assert storage.get_overlay_paths(overlay, '') == []
+    assert held_paths(overlay) == []
     assert symbols('sketch') == [(str(repo / 'tools.py'), None)]
 
 
@@ -198,7 +203,7 @@ def test_a_full_index_leaves_an_overlay_the_watcher_holds_to_the_watcher(repo, o
         overlay.rollback()
 
     assert stages == ['snapshot', 'save', 'overlay busy']
-    assert storage.get_overlay_paths(overlay, '') == [str(repo / 'tools.py')]
+    assert held_paths(overlay) == [str(repo / 'tools.py')]
     assert symbols('sketch') == [(str(repo / 'tools.py'), None)]
     assert service.compact_live_overlay({'r'}) == {'files': 1, 'tombstones': 0}
 
@@ -230,7 +235,7 @@ def test_a_read_or_an_index_under_another_data_dir_never_touches_this_index_over
         assert freshness is not None
         assert freshness['overlay'] is None
 
-    assert storage.get_overlay_paths(overlay, '') == [str(repo / 'tools.py')]
+    assert held_paths(overlay) == [str(repo / 'tools.py')]
     assert symbols('paint') == [(str(repo / 'tools.py'), None)]
 
 

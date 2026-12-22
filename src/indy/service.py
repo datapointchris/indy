@@ -83,7 +83,6 @@ from indy.storage import get_indexed_file
 from indy.storage import get_indexed_repos
 from indy.storage import get_last_scans
 from indy.storage import get_member_callers
-from indy.storage import get_overlay_paths
 from indy.storage import get_overlay_summary
 from indy.storage import get_paths_extracted_by_another_version
 from indy.storage import get_python_file_hashes
@@ -104,6 +103,7 @@ from indy.storage import get_symbol_callees
 from indy.storage import get_symbol_callers
 from indy.storage import get_tombstone
 from indy.storage import get_tombstoned_paths
+from indy.storage import get_worktree_paths
 from indy.storage import has_scip_tables
 from indy.storage import index_size_bytes as index_size_bytes
 from indy.storage import insert_chunk
@@ -1043,15 +1043,6 @@ def warm_model() -> None:
     httpx2.post(f'{OLLAMA_HOST}/api/embed', json={'model': OLLAMA_MODEL, 'input': 'warm', 'keep_alive': '10m'}, timeout=30.0)
 
 
-def drop_worktree(conn: sqlite3.Connection, root: Path) -> int:
-    """Remove every overlay row under a worktree that no longer exists. Returns the file count."""
-    paths = get_overlay_paths(conn, root_prefix(root))
-    for path in paths:
-        clear_overlay_file(conn, path)
-    conn.commit()
-    return len(paths)
-
-
 def watch(
     stop: threading.Event,
     on_change: Callable[[LiveChange], None],
@@ -1075,7 +1066,8 @@ def watch(
 
     A worktree being added, removed or switched lists the roots again. When they differ, a
     removed worktree's rows are dropped, a switched one's relabeled, and the watch restarts
-    over the new set.
+    over the new set. The same drop and relabel run once before any thread starts, for the
+    worktrees removed or switched while nothing was watching.
     """
     queue = WorkQueue()
     current = {'roots': live_roots()}
@@ -1161,9 +1153,9 @@ def watch(
             stop.wait(KEEP_WARM_SECONDS)
 
     on_note(f'Watching {describe(current["roots"])}. Overlay: {overlay_path()}')
-    # Created before any thread opens it. Two connections creating it at once race to switch
-    # it to WAL and to add its columns, and the loser raises.
-    open_overlay_db().close()
+    # Opens the overlay, and so creates it, before any thread does. Two connections creating it
+    # at once race to switch it to WAL and to add its columns, and the loser raises.
+    reconcile_worktrees(current['roots'], on_note)
     worker = threading.Thread(target=drain, name='indy-watch-index', daemon=True)
     for thread in (
         worker,
@@ -1190,7 +1182,7 @@ def watch(
                 if any(is_worktree_event(path) for path in batch):
                     fresh = live_roots()
                     if fresh != roots:
-                        reconcile_worktrees(roots, fresh, on_note)
+                        reconcile_worktrees(fresh, on_note)
                         current['roots'] = fresh
                         on_note(f'Watching {describe(fresh)}')
                         break
@@ -1209,18 +1201,24 @@ def accepts_live_event(roots: list[LiveRoot]) -> Callable[[Path], bool]:
     return accepts
 
 
-def reconcile_worktrees(before: list[LiveRoot], after: list[LiveRoot], on_note: Callable[[str], None]) -> None:
-    """Bring the overlay's worktree rows in line with a new list of roots. The catch-up after the restart covers what it added."""
-    was = {root.path: root for root in before if root.branch is not None}
-    now = {root.path: root for root in after if root.branch is not None}
+def reconcile_worktrees(roots: list[LiveRoot], on_note: Callable[[str], None]) -> None:
+    """Drop the overlay's rows for each worktree roots does not hold, and relabel the ones whose worktree switched branch.
+
+    The overlay's own rows say which worktrees it holds, so a worktree removed or switched
+    while nothing was watching is covered like any other. The catch-up covers what a new
+    worktree adds.
+    """
+    branches = {root_prefix(root.path): root.branch for root in roots if root.branch is not None}
     with closing(open_overlay_db()) as conn:
-        for path in was.keys() - now.keys():
-            on_note(f'Worktree {compact_path(str(path))} is gone; dropped {drop_worktree(conn, path)} files')
-        for path in was.keys() & now.keys():
-            branch = now[path].branch
-            if branch is not None and branch != was[path].branch:
-                set_overlay_branch(conn, root_prefix(path), branch)
-                conn.commit()
+        gone = [path for path in get_worktree_paths(conn) if not path.startswith(tuple(branches))]
+        for path in gone:
+            clear_overlay_file(conn, path)
+        # In path order, a worktree inside another comes after it, and so ends with its own branch.
+        for prefix, branch in sorted(branches.items()):
+            set_overlay_branch(conn, prefix, branch)
+        conn.commit()
+    if gone:
+        on_note(f'Dropped {len(gone)} file{"" if len(gone) == 1 else "s"} of worktrees git does not list')
 
 
 def expand_result_paths(results: list[dict], key: str = 'file_path') -> list[dict]:
