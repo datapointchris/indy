@@ -205,18 +205,19 @@ def add_missing_column(conn: sqlite3.Connection, table: str, column: str, declar
         conn.execute(f'ALTER TABLE {table} ADD COLUMN {column} {declaration}')
 
 
-# The tables a scip-python run over a repo fills, each as its columns and the ones it is indexed
-# on. The schema, what the linker collects rows for, and what a new run deletes all come from here.
-SCIP_ROW_TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
-    'scip_document': (
-        """
+# The tables a scip-python run over a repo fills, each with its DDL. The schema, what the linker
+# collects rows for, and what a new run deletes all come from here. Each table's DDL is a literal, so
+# a tool that parses this file without running it finds every table.
+SCIP_ROW_TABLES: dict[str, str] = {
+    'scip_document': """
+    CREATE TABLE IF NOT EXISTS scip_document (
         file_path TEXT PRIMARY KEY,
         repo      TEXT NOT NULL
-        """,
-        ('repo',),
-    ),
-    'scip_symbol': (
-        """
+    );
+    CREATE INDEX IF NOT EXISTS idx_scip_document_repo ON scip_document(repo);
+    """,
+    'scip_symbol': """
+    CREATE TABLE IF NOT EXISTS scip_symbol (
         id        INTEGER PRIMARY KEY,
         repo      TEXT NOT NULL,
         symbol    TEXT NOT NULL,
@@ -226,11 +227,12 @@ SCIP_ROW_TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
         kind      TEXT NOT NULL,
         file_path TEXT NOT NULL,
         line      INTEGER NOT NULL
-        """,
-        ('member', 'repo'),
-    ),
-    'scip_occurrence': (
-        """
+    );
+    CREATE INDEX IF NOT EXISTS idx_scip_symbol_member ON scip_symbol(member);
+    CREATE INDEX IF NOT EXISTS idx_scip_symbol_repo ON scip_symbol(repo);
+    """,
+    'scip_occurrence': """
+    CREATE TABLE IF NOT EXISTS scip_occurrence (
         id            INTEGER PRIMARY KEY,
         repo          TEXT NOT NULL,
         file_path     TEXT NOT NULL,
@@ -240,26 +242,23 @@ SCIP_ROW_TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
         source_symbol TEXT,
         ref_type      TEXT NOT NULL,
         on_receiver   INTEGER NOT NULL
-        """,
-        ('symbol', 'member', 'repo'),
-    ),
-    'scip_relationship': (
-        """
+    );
+    CREATE INDEX IF NOT EXISTS idx_scip_occurrence_symbol ON scip_occurrence(symbol);
+    CREATE INDEX IF NOT EXISTS idx_scip_occurrence_member ON scip_occurrence(member);
+    CREATE INDEX IF NOT EXISTS idx_scip_occurrence_repo ON scip_occurrence(repo);
+    """,
+    'scip_relationship': """
+    CREATE TABLE IF NOT EXISTS scip_relationship (
         id            INTEGER PRIMARY KEY,
         repo          TEXT NOT NULL,
         symbol        TEXT NOT NULL,
         kind          TEXT NOT NULL,
         target_symbol TEXT NOT NULL
-        """,
-        ('symbol', 'repo'),
-    ),
+    );
+    CREATE INDEX IF NOT EXISTS idx_scip_relationship_symbol ON scip_relationship(symbol);
+    CREATE INDEX IF NOT EXISTS idx_scip_relationship_repo ON scip_relationship(repo);
+    """,
 }
-
-
-def create_statements(table: str, columns: str, indexed: Sequence[str]) -> str:
-    """The DDL for one table and an index on each of its indexed columns."""
-    indexes = [f'CREATE INDEX IF NOT EXISTS idx_{table}_{column} ON {table}({column});' for column in indexed]
-    return '\n'.join([f'CREATE TABLE IF NOT EXISTS {table} ({columns});', *indexes, ''])
 
 
 SCIP_SCHEMA = """
@@ -273,7 +272,7 @@ SCIP_SCHEMA = """
         reference_count INTEGER NOT NULL DEFAULT 0,
         seconds     REAL
     );
-""" + ''.join(create_statements(table, columns, indexed) for table, (columns, indexed) in SCIP_ROW_TABLES.items())
+""" + ''.join(SCIP_ROW_TABLES.values())
 """What scip-python resolved in each owned Python repo. Only a full index writes it, so only the base holds it."""
 
 
