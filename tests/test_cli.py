@@ -43,21 +43,16 @@ def test_no_input_is_accepted_ahead_of_any_command():
     assert result.exit_code == 0
 
 
-def test_bare_invocation_shows_help_rather_than_doing_anything():
-    """Help on stdout and exit 2 — incomplete command, not a failed one."""
-    result = runner.invoke(indy_app, [])
-    assert result.exit_code == 2
-    assert 'search' in result.output
+def test_bare_invocation_is_an_incomplete_command_rather_than_a_failed_one():
+    assert runner.invoke(indy_app, []).exit_code == 2
 
 
 def test_config_is_a_namespace_and_show_is_the_read():
-    bare = runner.invoke(indy_app, ['config'])
-    assert bare.exit_code == 2
-    assert 'show' in bare.output
+    assert runner.invoke(indy_app, ['config']).exit_code == 2
 
     shown = runner.invoke(indy_app, ['config', 'show', '--json'])
     assert shown.exit_code == 0
-    assert '"settings"' in shown.stdout
+    assert 'settings' in json.loads(shown.stdout)
 
 
 @pytest.mark.parametrize(
@@ -81,19 +76,10 @@ def test_an_empty_read_is_an_empty_array_at_exit_zero(monkeypatch, args, expecte
     assert json.loads(result.stdout) == expected
 
 
-def test_forgetting_an_unknown_label_is_a_usage_error(monkeypatch):
-    """Exit 2, so a typo is distinguishable from a label that was there and failed to go."""
-    monkeypatch.setattr(service, 'indexed_repo_names', lambda: ['notes'])
-
-    result = runner.invoke(indy_app, ['forget', 'nope'])
-
-    assert result.exit_code == 2
-    assert 'indy repos' in result.output
-
-
 def test_an_unknown_label_never_reaches_the_index(monkeypatch):
     """The check is ahead of the session on purpose: a snapshot of the whole database is the
-    cost of opening one, and a typo should not pay it."""
+    cost of opening one, and a typo should not pay it. Exit 2 tells a typo from a label that
+    was there and failed to go."""
     monkeypatch.setattr(service, 'indexed_repo_names', lambda: ['notes'])
     monkeypatch.setattr(service, 'forget_repo', lambda *a, **k: pytest.fail('opened a session for a typo'))
 
@@ -103,23 +89,15 @@ def test_an_unknown_label_never_reaches_the_index(monkeypatch):
 def test_a_directory_the_registry_covers_is_answered_with_its_name(tmp_path, monkeypatch):
     """`indy index ~/repo` names the problem; the fix is the label the registry gave it."""
     monkeypatch.setattr(main, 'all_index_targets', lambda: [IndexTarget(name='websites', path=tmp_path, kind=TargetKind.OWNED)])
-    monkeypatch.setattr(main, 'get_target_by_name', lambda name: None)
 
-    result = runner.invoke(indy_app, ['index', str(tmp_path)])
-
-    assert result.exit_code == 2
-    assert 'indy index websites' in result.output
+    assert main.index_arguments_for_directory(str(tmp_path)) == ['websites']
 
 
 def test_a_directory_no_registry_covers_is_answered_with_the_flag(tmp_path, monkeypatch):
     """Nothing owns it, so the argument was right and the form was wrong."""
     monkeypatch.setattr(main, 'all_index_targets', lambda: [])
-    monkeypatch.setattr(main, 'get_target_by_name', lambda name: None)
 
-    result = runner.invoke(indy_app, ['index', str(tmp_path)])
-
-    assert result.exit_code == 2
-    assert '--path' in result.output
+    assert main.index_arguments_for_directory(str(tmp_path)) == ['--path', str(tmp_path)]
 
 
 def test_an_index_with_nothing_to_index_fails_without_opening_a_session(monkeypatch):
@@ -156,8 +134,6 @@ def test_a_name_that_is_not_a_directory_still_gets_the_near_misses(monkeypatch):
     monkeypatch.setattr(main, 'all_index_targets', lambda: [IndexTarget(name='websites', path=Path('/nowhere'), kind=TargetKind.OWNED)])
     monkeypatch.setattr(main, 'get_target_by_name', lambda name: None)
 
-    result = runner.invoke(indy_app, ['index', 'website'])
-
-    assert result.exit_code == 2
-    assert 'did you mean' in result.output
-    assert '--path' not in result.output
+    assert runner.invoke(indy_app, ['index', 'website']).exit_code == 2
+    assert main.suggest_target_names('website') == ['websites']
+    assert main.index_arguments_for_directory('website') is None

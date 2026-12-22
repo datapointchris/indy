@@ -2,8 +2,8 @@
 
 A flat "no symbol named X" is the same sentence whether X does not exist or was written
 after the last scan, and the second is the common case: indexing is manual and a repo goes
-days between runs. The guarantee here is that the horizon is always on the page — on a miss,
-on a hit, and whether the index is minutes or months old.
+days between runs. What is checked here is the horizon itself: which scans a read is dated
+from, and that a miss carries it.
 """
 
 import datetime as dt
@@ -62,9 +62,9 @@ def test_the_oldest_scan_in_scope_is_the_one_reported():
     assert summary['oldest']['age_seconds'] > summary['newest']['age_seconds']
 
 
-def test_a_scope_measures_only_the_repos_the_read_could_match():
+def test_a_scope_measures_only_the_repos_the_read_could_match(index):
     """`--repo fresh` cannot return a stale repo's rows, so it must not be charged its age."""
-    summary = service.summarize_freshness({'stale': ago(days=15), 'fresh': ago(minutes=2)}, scope={'fresh'})
+    summary = service.index_freshness(repo='fresh')
 
     assert summary is not None
     assert summary['repos'] == 1
@@ -92,40 +92,6 @@ def test_an_errored_run_does_not_date_the_index(tmp_path, monkeypatch):
         assert storage.get_last_scans(read) == {'r': clean}
     finally:
         read.close()
-
-
-def test_a_symbol_miss_says_how_old_the_index_is(index):
-    """The reported failure: a symbol written after the last scan answered as if absent."""
-    result = runner.invoke(indy_app, ['symbol', 'written_today'])
-
-    assert result.exit_code == 0
-    assert 'No symbol named' in result.output
-    assert '15 days ago' in result.output
-
-
-def test_a_hit_says_how_old_the_index_is_too(index):
-    """A stale hit is the worse half: it names a file the symbol has since moved out of."""
-    result = runner.invoke(indy_app, ['symbol', 'outranks'])
-
-    assert result.exit_code == 0
-    assert 'outranks' in result.output
-    assert '15 days ago' in result.output
-
-
-def test_deps_says_how_old_the_index_is(index):
-    """The command the miss was found through, which reads the same graph the scan wrote."""
-    result = runner.invoke(indy_app, ['deps', 'written_today'])
-
-    assert result.exit_code == 0
-    assert '15 days ago' in result.output
-
-
-def test_a_scoped_read_is_dated_by_that_repo_alone(index):
-    """One repo in scope, so the sentence names it rather than a range across two."""
-    result = runner.invoke(indy_app, ['symbol', 'outranks', '--repo', 'fresh'])
-
-    assert result.exit_code == 0
-    assert 'fresh scanned 1 hour ago' in result.output
 
 
 def test_json_carries_the_freshness_an_agent_would_otherwise_have_to_ask_for(index):

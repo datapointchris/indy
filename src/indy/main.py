@@ -261,9 +261,11 @@ def index(
         target = get_target_by_name(repo)
         if target is None:
             err_console.print(f'[red]No repo named {repo!r}.[/red]')
-            advice = advise_on_a_path(repo)
-            if advice:
-                err_console.print(f'  {advice}')
+            match index_arguments_for_directory(repo):
+                case ['--path', directory]:
+                    err_console.print(f'  to index a path, run [bold]indy index --path {directory}[/bold]')
+                case [label]:
+                    err_console.print(f'  that path is [bold]{label}[/bold] — run [bold]indy index {label}[/bold]')
             for suggestion in suggest_target_names(repo):
                 err_console.print(f'  did you mean [bold]{suggestion}[/bold]?')
             err_console.print(
@@ -368,8 +370,8 @@ def suggest_target_names(name: str) -> list[str]:
     return qualified or difflib.get_close_matches(name, names, n=3, cutoff=0.6)
 
 
-def advise_on_a_path(name: str) -> str | None:
-    """The route back for a directory typed where a target name goes, or None.
+def index_arguments_for_directory(name: str) -> list[str] | None:
+    """What `indy index` takes to index a directory typed where a target name goes, or None when name is not one.
 
     A directory a registry already covers has a name, and that name is the answer rather
     than `--path`: indexing the same tree by path labels it after its directory and leaves
@@ -381,8 +383,8 @@ def advise_on_a_path(name: str) -> str | None:
     resolved = root.resolve()
     for target in all_index_targets():
         if target.path.resolve() == resolved:
-            return f'that path is [bold]{target.name}[/bold] — run [bold]indy index {target.name}[/bold]'
-    return f'to index a path, run [bold]indy index --path {name}[/bold]'
+            return [target.name]
+    return ['--path', name]
 
 
 def format_counts(done: int, total: int) -> str:

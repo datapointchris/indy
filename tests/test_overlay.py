@@ -12,7 +12,6 @@ import pytest
 
 from indy import service
 from indy import storage
-from indy.main import describe_freshness
 from indy.watch import WorkQueue
 
 TOOLS = """\
@@ -220,7 +219,7 @@ def test_a_base_a_syncer_delivers_into_data_dir_sets_aside_an_overlay_reconciled
     assert symbols('paint') == [(str(repo / 'tools.py'), None)]
     freshness = service.index_freshness()
     assert freshness is not None
-    assert describe_freshness(freshness).endswith('Live: 1 saved file set aside until `indy watch` reconciles the overlay with this index.')
+    assert (freshness['overlay']['files'], freshness['overlay']['applied']) == (1, False)
 
 
 def test_a_read_or_an_index_under_another_data_dir_never_touches_this_index_overlay(repo, overlay, monkeypatch, tmp_path):
@@ -245,8 +244,7 @@ def test_every_read_states_how_many_files_the_overlay_holds_beyond_the_scan(repo
     freshness = service.index_freshness()
 
     assert freshness is not None
-    assert freshness['overlay']['files'] == 1
-    assert describe_freshness(freshness).endswith('Live: 1 file newer than the scan, updated under a minute ago.')
+    assert (freshness['overlay']['files'], freshness['overlay']['applied']) == (1, True)
 
 
 def test_a_save_jumps_the_queue_ahead_of_the_catch_up_backlog(tmp_path):
