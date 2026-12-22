@@ -141,11 +141,12 @@ Chunk paths are stored `~`-relative (`compact_path`), so one index file is porta
 machines and platforms — which is what makes "index on one machine, search from all of them"
 work when `data_dir` points at a replicated tree.
 
-An exemplar's `index_exclude` patterns apply on top, using gitignore semantics: patterns in order,
-leading `!` re-includes, last match wins. This is what a global skip-list cannot express — FastAPI
-ships its docs in every language they are translated into, so `docs/*/**` then `!docs/en/**`
-keeps the English pages and drops every translation of them. This prints how much the patterns
-cut across the exemplar clones:
+An exemplar's `index_exclude` patterns apply on top. Each is a glob matched against a file's whole
+path from the clone's root, so a directory is `docs/**` and a suffix at any depth is `**/*.txt`.
+Patterns apply in order, a leading `!` re-includes, and the last match wins. That order is what a
+global skip-list cannot express — FastAPI ships its docs in every language they are translated
+into, so `docs/*/**` then `!docs/en/**` keeps the English pages and drops every translation of
+them. This prints how much the patterns cut across the exemplar clones:
 
 ```bash
 uv run python - <<'EOF'

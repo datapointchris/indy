@@ -149,10 +149,12 @@ def target_names(owned: bool) -> set[str]:
 
 
 def is_excluded(relative_path: str, patterns: tuple[str, ...]) -> bool:
-    """Gitignore-style matching: patterns apply in order, a leading `!` re-includes,
-    and the last matching pattern wins.
+    """Whether the last pattern to match relative_path excludes it. A leading `!` re-includes.
 
-    That ordering is what lets a repo drop a whole tree but keep one branch of it.
+    Each pattern is a glob over the whole path from the target's root, so `docs/**` covers
+    a directory and `**/*.txt` a suffix at any depth.
+
+    The ordering is what lets a repo drop a whole tree but keep one branch of it.
     FastAPI ships its docs in every language they are translated into, so `docs/*/**`
     then `!docs/en/**` indexes the English pages and skips every translation of them.
     """

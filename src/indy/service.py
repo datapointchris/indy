@@ -285,7 +285,7 @@ def list_git_files(root: Path) -> list[str] | None:
 def collect_indexable_files(root: Path, exclude: tuple[str, ...] = ()) -> list[Path]:
     """Collect all files to index under root, respecting .gitignore for git repos.
 
-    `exclude` holds the target's own gitignore-style patterns, applied on top of the
+    `exclude` holds the target's own patterns, matched by is_excluded and applied on top of the
     global SKIP_DIRS. Per-repo patterns are what a global set cannot express: a repo
     whose docs tree is 91% translations needs that tree dropped without dropping docs
     everywhere else.

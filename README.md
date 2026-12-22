@@ -280,9 +280,12 @@ stops the run and names the entry, rather than leaving the repo out without a wo
 An exemplar is indexed under `owner/name`. A clone often shares its bare name with a repo you own.
 Under one shared label, `--owned` would return a stranger's code.
 
-`index_exclude` keeps subtrees of an exemplar out of the index, with gitignore semantics. Patterns
-apply in order, a leading `!` re-includes, and the last match wins. That ordering is what a global
-skip-list cannot express. FastAPI ships its docs in every language they are translated into, so
+`index_exclude` keeps subtrees of an exemplar out of the index. Each pattern is a glob matched against
+a file's whole path from the clone's root. So `docs/**` covers a directory and `**/*.txt` covers a
+suffix at any depth, while `docs/` matches no file and `*.txt` matches only at the root.
+
+Patterns apply in order, a leading `!` re-includes, and the last match wins. That ordering is what a
+global skip-list cannot express. FastAPI ships its docs in every language they are translated into, so
 `docs/*/**` then `!docs/en/**` indexes the English pages and drops the near-duplicates of them.
 
 An entry in either registry whose path does not exist on this machine is skipped, as is an extra
