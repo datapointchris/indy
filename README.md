@@ -151,9 +151,11 @@ name the project's modules without it. Without Node.js, every repo is skipped.
 
 A repo whose run fails keeps none of its earlier results, and `deps` answers for it by the syntactic
 rules. So does a repo whose index was stopped before the run finished. `indy index` prints what
-happened per repo. `indy status` lists every repo it skipped or failed on, with the reason. A repo
-is run again only when something the run depends on changes: one of its Python files, its installed
-packages, the pinned scip-python, or the code in indy that reads the result.
+happened per repo. `indy status` lists every repo it skipped or failed on, with the reason.
+
+After a run succeeds, the repo is run again only when something the run depends on changes: one of
+its Python files, its installed packages, the pinned scip-python, or the code in indy that reads the
+result. After a run fails or is stopped, every later index tries the repo again until one succeeds.
 
 `indy watch` never runs it, because a run on a large repo takes tens of seconds, and no save can
 wait that long. `indy status --json | jq '.scip[] | {repo, seconds}'` prints each repo's last run
