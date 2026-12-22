@@ -162,8 +162,10 @@ EOF
 
 - **Cosine distance in vec0** — nomic-embed-text embeddings are not unit-normalized; cosine gives
   correct [0,1] similarity scores. L2 would produce incorrect rankings for non-normalized vectors.
-- **KNN oversample + Python filter** — vec0 MATCH can't filter on metadata; oversample 20× then
-  filter by repo/language in Python.
+- **KNN oversample + Python filter** — `vec_chunks` declares no metadata column, so a MATCH on
+  it cannot narrow by repo or language. `search_chunks` takes a multiple of the asked-for limit,
+  up to a cap, and filters those candidates in Python. Its `candidate_limit` sets both numbers.
+  A narrow filter can therefore return fewer results than asked for.
 - **`service.embed_text` is the one door to ollama, and it checks the vector, not only the
   status.** An unreachable server, a non-200 answer, a 200 with an empty `embeddings` list,
   or a vector whose width is not `EMBEDDING_DIM` each raise `EmbeddingError`, naming the host
