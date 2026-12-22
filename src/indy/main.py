@@ -568,6 +568,12 @@ def watch():
 
     At a terminal it prints each save it indexes. With no terminal attached it prints only problems.
     """
+    # A watch over no roots would run on in silence, and a service manager would report it healthy.
+    if not service.live_roots():
+        err_console.print('[red]Nothing to watch: no registered repo or extra path exists on disk.[/red]')
+        err_console.print('  [bold]indy config show[/bold] lists the registries and extra_paths indy reads, and marks each one missing.')
+        raise typer.Exit(1)
+
     stop = threading.Event()
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, lambda *_: stop.set())

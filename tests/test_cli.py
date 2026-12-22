@@ -130,6 +130,15 @@ def test_an_index_with_nothing_to_index_fails_without_opening_a_session(monkeypa
     assert runner.invoke(indy_app, ['index']).exit_code == 1
 
 
+def test_a_watch_with_nothing_to_watch_fails_without_starting(monkeypatch):
+    """An exemplar clone is a target no watch covers, so a registry holding only those leaves nothing to watch."""
+    exemplar = IndexTarget(name='owner/clone', path=Path('/nowhere'), kind=TargetKind.EXEMPLAR)
+    monkeypatch.setattr(service, 'all_index_targets', lambda: [exemplar])
+    monkeypatch.setattr(service, 'watch', lambda *a, **k: pytest.fail('started a watch over no roots'))
+
+    assert runner.invoke(indy_app, ['watch']).exit_code == 1
+
+
 def test_update_on_an_install_uv_does_not_manage_fails_before_the_updater(monkeypatch):
     """The updater's own refusal names a bare `uv tool install indy`, which installs another project."""
 

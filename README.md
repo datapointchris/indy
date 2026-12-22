@@ -187,7 +187,7 @@ lists the failures, and `indy errors-clear` drops the records.
 
 `indy watch` runs in the foreground until stopped, for a service manager to keep alive. At a
 terminal it prints each save it indexes. Under a service manager it prints only problems, so
-its log stays readable.
+its log stays readable. Where no registered repo or extra path exists on disk, it says so and exits 1.
 
 Each save goes into a local overlay that every read on this machine sees on top of the index.
 `search`, `symbol` and `deps` return it about a second later. A deleted file drops out of results
