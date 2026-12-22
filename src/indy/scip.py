@@ -21,6 +21,7 @@ from pathlib import Path
 from indy.chunker import extract_spans
 from indy.config import SCIP_PYTHON_DIR
 from indy.config import compact_path
+from indy.storage import SCIP_ROW_TABLES
 
 # package-lock.json here pins scip-python and every package it pulls in. `npx pkg@version`
 # pins only the first, and resolves the rest from caret ranges on each new machine.
@@ -300,16 +301,6 @@ def name_symbol(symbol: str) -> SymbolName | None:
 SCIP_LINK_VERSION = 1
 
 
-@dataclass
-class LinkedIndex:
-    """One scip-python run as rows for the scip_* tables."""
-
-    documents: list[dict] = field(default_factory=list)
-    symbols: list[dict] = field(default_factory=list)
-    references: list[dict] = field(default_factory=list)
-    relationships: list[dict] = field(default_factory=list)
-
-
 def split_lines(content: str) -> list[str]:
     """Lines as Python and Pyright count them. str.splitlines also breaks on a form feed, which neither does."""
     return re.split(r'\r\n|\r|\n', content)
@@ -348,8 +339,10 @@ def import_aliases(document: Document, lines: list[str]) -> dict[str, str]:
     return aliases
 
 
-def link_documents(root: Path, repo: str, documents: list[Document], indexed: set[str]) -> LinkedIndex:
+def link_documents(root: Path, repo: str, documents: list[Document], indexed: set[str]) -> dict[str, list[dict]]:
     """The files indy indexes, the symbols they define, and every value use of one of those symbols with its caller.
+
+    Returned as rows under the name of the table each belongs in, with every one of SCIP_ROW_TABLES present.
 
     A reference to a symbol no indexed file defines is dropped. That covers the standard
     library and third-party code, which `deps` reads from the syntactic rows, and the
@@ -366,7 +359,7 @@ def link_documents(root: Path, repo: str, documents: list[Document], indexed: se
     or it sits inside a call in an annotation, as `Option(callback=f)` in `Annotated[...]` does.
     Nor is an assignment or `del`: scip-python writes every one after the first as a read.
     """
-    linked = LinkedIndex()
+    rows: dict[str, list[dict]] = {table: [] for table in SCIP_ROW_TABLES}
     files = []
     for document in documents:
         path = root / document.relative_path
@@ -378,7 +371,7 @@ def link_documents(root: Path, repo: str, documents: list[Document], indexed: se
         except OSError:
             continue
         files.append((file_path, document, content, split_lines(content)))
-        linked.documents.append({'repo': repo, 'file_path': file_path})
+        rows['scip_document'].append({'repo': repo, 'file_path': file_path})
 
     defined: dict[str, SymbolName] = {}
     for file_path, document, _, lines in files:
@@ -389,7 +382,7 @@ def link_documents(root: Path, repo: str, documents: list[Document], indexed: se
             if named is None or token_at(lines, occurrence) != named.member:
                 continue
             defined[occurrence.symbol] = named
-            linked.symbols.append(
+            rows['scip_symbol'].append(
                 {
                     'repo': repo,
                     'symbol': occurrence.symbol,
@@ -416,7 +409,7 @@ def link_documents(root: Path, repo: str, documents: list[Document], indexed: se
             called = is_called(lines, occurrence)
             if not called and not spans.is_value(position):
                 continue
-            linked.references.append(
+            rows['scip_occurrence'].append(
                 {
                     'repo': repo,
                     'file_path': file_path,
@@ -428,12 +421,12 @@ def link_documents(root: Path, repo: str, documents: list[Document], indexed: se
                     'on_receiver': is_on_receiver(lines, occurrence),
                 }
             )
-        linked.relationships += [
+        rows['scip_relationship'] += [
             {'repo': repo, 'symbol': symbol, 'kind': kind, 'target_symbol': target}
             for symbol, kind, target in document.relationships
             if symbol in defined
         ]
-    return linked
+    return rows
 
 
 def venv_python(root: Path) -> Path | None:

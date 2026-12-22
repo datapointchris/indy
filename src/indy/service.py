@@ -708,19 +708,13 @@ def resolve_python_symbols(
             if on_start:
                 on_start()
             documents = run_scip_python(root, repo_name, environment)
-            linked = link_documents(root, repo_name, documents, {path for path, _ in files})
+            rows = link_documents(root, repo_name, documents, {path for path, _ in files})
             state |= {
                 'status': 'ok',
                 'fingerprint': fingerprint,
-                'document_count': len(linked.documents),
-                'reference_count': len(linked.references),
+                'document_count': len(rows['scip_document']),
+                'reference_count': len(rows['scip_occurrence']),
                 'seconds': round(time.perf_counter() - started, 1),
-            }
-            rows = {
-                'scip_document': linked.documents,
-                'scip_symbol': linked.symbols,
-                'scip_occurrence': linked.references,
-                'scip_relationship': linked.relationships,
             }
             replace_scip_index(conn, state, rows)
             return state
