@@ -83,8 +83,7 @@ a machine that receives its index from a synced directory rather than building o
 
 ## The grammar
 
-Commands are flat verbs, with `config show` the one pair. Most take a label. A label names one
-indexed root:
+Commands are flat verbs, with `config show` the one pair. A label names one indexed root:
 
 - a repo you own, by its registry `name`
 - an exemplar clone, as `owner/name`
