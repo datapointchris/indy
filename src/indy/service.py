@@ -513,6 +513,7 @@ def index_into(
 
     files_scanned = 0
     files_updated = 0
+    files_failed = 0
     chunks_added = 0
     files_pruned = 0
     to_update: int | None = None
@@ -604,6 +605,7 @@ def index_into(
                 chunks_added += file_chunks_added
 
             except Exception as exc:
+                files_failed += 1
                 upsert_indexed_file(
                     conn,
                     {
@@ -649,6 +651,7 @@ def index_into(
         'repo': repo_name,
         'files_scanned': files_scanned,
         'files_updated': files_updated,
+        'files_failed': files_failed,
         'files_pruned': files_pruned,
         'chunks_added': chunks_added,
         'error': run_error,

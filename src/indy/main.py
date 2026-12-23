@@ -162,8 +162,9 @@ def status(
         console.print()
         console.print('[bold]Recent:[/bold]')
         for run in recent:
-            updated = f'updated {run["files_updated"]}, +{run["chunks_added"]} chunks' if run['files_updated'] else 'no changes'
-            console.print(f'  {run["repo"]:<25s} scanned {run["files_scanned"]}, {updated}')
+            # A run that updated nothing may have failed on every changed file, and the error count below says so.
+            added = f', +{run["chunks_added"]} chunks' if run['files_updated'] else ''
+            console.print(f'  {run["repo"]:<25s} scanned {run["files_scanned"]}, updated {run["files_updated"]}{added}')
 
     scip = [state for state in stats.get('scip', []) if state['reason'] != 'no Python files']
     if scip:
@@ -210,6 +211,9 @@ def index(
 
     Exemplar clones are named owner/name; everything else is a bare name. Press TAB to
     complete either.
+
+    Exits 1 when any file could not be indexed, or when an error stopped a repo partway. What
+    was indexed is still saved, and the next run tries the rest again.
     """
     if repo and path:
         raise typer.BadParameter('cannot be combined with a repo name.', param_hint="'--path'")
@@ -310,6 +314,7 @@ def index(
                     progress.advance(overall)
                     progress.update(overall, counts=format_counts(len(results), len(targets)))
 
+        total_failed = sum(r['files_failed'] for r in results)
         for result in results:
             print_index_result(result)
         if len(results) > 1:
@@ -317,7 +322,10 @@ def index(
             total_pruned = sum(r['files_pruned'] for r in results)
             total_chunks = sum(r['chunks_added'] for r in results)
             pruned = f', {total_pruned} deleted files removed' if total_pruned else ''
-            console.print(f'\n[bold]Done.[/bold] {len(results)} repos, {total_updated} files updated, {total_chunks} chunks added{pruned}.')
+            failed = f', [red]{total_failed} failed[/red]' if total_failed else ''
+            console.print(
+                f'\n[bold]Done.[/bold] {len(results)} repos, {total_updated} files updated{failed}, {total_chunks} chunks added{pruned}.'
+            )
 
     except KeyboardInterrupt:
         # The session has already swapped the partial index in by the time this runs. Say so:
@@ -328,6 +336,16 @@ def index(
 
     elapsed = time.perf_counter() - t0
     err_console.print(f'Completed in {format_elapsed(elapsed)}')
+
+    # Last on stderr, the line a scheduler keeps from a run that failed.
+    stopped = [r['repo'] for r in results if r['error']]
+    if stopped:
+        err_console.print(f'[red]An error stopped the index of {", ".join(stopped)} partway.[/red]')
+    if total_failed:
+        files = 'file' if total_failed == 1 else 'files'
+        err_console.print(f'[red]{total_failed} {files} failed to index.[/red] Run [bold]indy errors[/bold] for the reasons.')
+    if stopped or total_failed:
+        raise typer.Exit(1)
 
 
 def announce_stage(stage: service.IndexStage) -> None:
@@ -457,7 +475,12 @@ def print_freshness(repo: str | None = None, owned: bool | None = None) -> None:
 
 
 def print_index_result(result: dict) -> None:
-    status_str = f'[red]error: {result["error"]}[/red]' if result['error'] else '[green]ok[/green]'
+    if result['error']:
+        status_str = f'[red]error: {result["error"]}[/red]'
+    elif result['files_failed']:
+        status_str = f'[red]{result["files_failed"]} failed[/red]'
+    else:
+        status_str = '[green]ok[/green]'
     # Pruning is silent when there was nothing to prune, which is almost every run. A
     # standing "pruned 0" would train the eye past the one run that removed something.
     pruned = f'-{result["files_pruned"]} deleted, ' if result.get('files_pruned') else ''

@@ -180,8 +180,9 @@ exclude pattern keeps its rows until it is really deleted. A walk that finds not
 since an unmounted root makes every path missing at once. `indy forget` clears a label that really
 did go.
 
-A file that fails is recorded with its error, and every later run tries it again. `indy errors`
-lists the failures, and `indy errors-clear` drops the records.
+A file that fails is recorded with its error, and every later run tries it again. A run with any
+failed file still saves the rest, prints the count, and exits 1. `indy errors` lists the failures,
+and `indy errors-clear` drops the records.
 
 ## `watch` — each save is searchable a second later, from an overlay nothing syncs
 

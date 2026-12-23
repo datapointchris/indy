@@ -9,10 +9,12 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from indy import config
 from indy import service
 from indy import storage
+from indy.main import indy_app
 
 INSERT_FILE = (
     'INSERT INTO indexed_file (repo, file_path, language, mtime, content_hash, chunk_count, indexed_at, status)'
@@ -347,6 +349,25 @@ def test_a_reindex_counts_progress_against_the_changed_files(indy_dir, tmp_path,
 
     last = ticks[-1]
     assert (last.scanned, last.total, last.to_update, last.updated) == (3, 3, 1, 1)
+
+
+def test_an_index_that_could_not_embed_a_file_exits_1_and_keeps_the_rest(indy_dir, tmp_path, monkeypatch):
+    """The exit status is all a scheduler reads, so a run that lost files must not look clean."""
+
+    def embed_texts(texts):
+        if any('unembeddable' in text for text in texts):
+            raise service.EmbeddingError('refused')
+        return [[0.1] * config.EMBEDDING_DIM for _ in texts]
+
+    monkeypatch.setattr(service, 'embed_texts', embed_texts)
+    root = make_repo(tmp_path, **{'a.md': '# A\n\nOne.\n', 'b.md': '# B\n\nunembeddable\n'})
+
+    assert CliRunner().invoke(indy_app, ['index', '--path', str(root)]).exit_code == 1
+    assert [Path(row['file_path']).name for row in service.get_status()['error_file_details']] == ['b.md']
+    assert service.get_status()['total_files'] == 1
+
+    (root / 'b.md').write_text('# B\n\nTwo.\n')
+    assert CliRunner().invoke(indy_app, ['index', '--path', str(root)]).exit_code == 0
 
 
 def test_a_file_emptied_since_the_last_run_loses_its_chunks(indy_dir, tmp_path, stub_embedding):
