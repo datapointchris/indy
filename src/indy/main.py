@@ -924,7 +924,7 @@ def stats(
 @indy_app.command(
     'repos',
     epilog=examples(
-        ('indy repos', 'every indexed repo, its size, and when it was last indexed'),
+        ('indy repos', 'each repo, its size, and when a changed file last went in'),
         ('indy repos --json', 'the same list, for a script'),
     ),
 )

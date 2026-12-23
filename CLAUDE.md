@@ -251,11 +251,13 @@ EOF
 - **Ownership resolved at service layer, not storage** — service.py resolves `--owned`/`--reference`
   into a set of repo names and passes it to storage as a generic filter. Storage knows nothing
   about ownership.
-- **Every read states the index's horizon, and states the oldest scan in scope** — a miss is
-  otherwise the same sentence whether a symbol does not exist or was written after the last
-  scan. The newest scan describes only the last repo someone indexed, so quoting it calls a read
-  current when it is most likely out of date. Dated from `index_run`, not
-  `indexed_file.indexed_at`, which moves only when a file's content changes.
+- **`status`, `search`, `symbol` and `deps` state the index's horizon, and state the oldest scan
+  in scope** — a miss is otherwise the same sentence whether a symbol does not exist or was
+  written after the last scan. The newest scan describes only the last repo someone indexed, so
+  quoting it calls a read current when it is most likely out of date. Dated from `index_run`, not
+  `indexed_file.indexed_at`, which moves only when a file's content changes. `repos` and `stats`
+  print that second date for each repo, so it says when a changed file last went in, never when
+  the repo was last scanned. `errors` states no horizon either.
 - **Age, and no count of files changed since** — counting them needs a gitignore-aware walk of
   every target on a read that must stay cheap, and a stat-only approximation cannot see a *new*
   file, so it would report zero for exactly the case the freshness line exists to catch.
