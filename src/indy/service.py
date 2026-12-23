@@ -670,6 +670,7 @@ def index_path(
         return session.index_path(root, repo_name, on_progress=on_progress, exclude=exclude)
 
 
+NO_PYTHON_REASON = 'no Python files'
 NO_VENV_REASON = 'no .venv, and scip-python needs the project installed in one to name its modules'
 NO_NODE_REASON = 'Node.js is not installed, and scip-python runs on it: no node, npm or npx on PATH'
 INTERRUPTED_REASON = 'the index was interrupted before scip-python finished'
@@ -715,7 +716,7 @@ def resolve_python_symbols(
         files = get_python_file_hashes(conn, repo_name)
         python = venv_python(root)
         if not files:
-            state['reason'] = 'no Python files'
+            state['reason'] = NO_PYTHON_REASON
         elif python is None:
             state['reason'] = NO_VENV_REASON
         elif not node_installed():

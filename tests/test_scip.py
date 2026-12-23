@@ -309,7 +309,7 @@ def test_a_repo_scip_python_cannot_index_is_recorded_and_the_run_goes_on(repo, s
     states = {state['repo']: (state['status'], state['reason']) for state in service.get_status()['scip']}
     assert states == {
         'no-venv': ('skipped', service.NO_VENV_REASON),
-        'no-python': ('skipped', 'no Python files'),
+        'no-python': ('skipped', service.NO_PYTHON_REASON),
         'broken': ('failed', 'scip-python exited 1: Error: boom'),
     }
     assert callers('Provider.install_all') == SYNTACTIC_INSTALL_ALL * 2

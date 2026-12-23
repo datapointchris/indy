@@ -169,7 +169,7 @@ def status(
             label = literal_markup(f'{run["repo"]:<25s}')
             console.print(f'  {label} scanned {run["files_scanned"]}, updated {run["files_updated"]}{added}')
 
-    scip = [state for state in stats.get('scip', []) if state['reason'] != 'no Python files']
+    scip = [state for state in stats.get('scip', []) if state['reason'] != service.NO_PYTHON_REASON]
     if scip:
         resolved = sum(state['status'] == 'ok' for state in scip)
         console.print()
@@ -496,7 +496,7 @@ def print_index_result(result: dict) -> None:
         f'+{result["chunks_added"]} chunks — {status_str}'
     )
     scip = result.get('scip')
-    if scip and scip['reason'] != 'no Python files':
+    if scip and scip['reason'] != service.NO_PYTHON_REASON:
         console.print(f'    {describe_scip(scip)}')
 
 
