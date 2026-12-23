@@ -802,9 +802,18 @@ def live_roots() -> list[LiveRoot]:
     return roots
 
 
-def root_for(path: Path, roots: list[LiveRoot]) -> LiveRoot | None:
-    """The innermost root holding path."""
-    return max((root for root in roots if path.is_relative_to(root.path)), key=lambda root: len(root.path.parts), default=None)
+def roots_by_path(roots: list[LiveRoot]) -> dict[Path, LiveRoot]:
+    """Each root under its own path, the first listed where two share one."""
+    return {root.path: root for root in reversed(roots)}
+
+
+def root_for(path: Path, by_path: dict[Path, LiveRoot]) -> LiveRoot | None:
+    """The innermost root holding path.
+
+    Looked up from path upward, so the cost is path's depth however many roots there are. A
+    package install raises thousands of events at once, and each one comes through here.
+    """
+    return next((by_path[candidate] for candidate in (path, *path.parents) if candidate in by_path), None)
 
 
 def is_worktree_event(path: Path) -> bool:
@@ -1080,7 +1089,7 @@ def watch(
                     queue.push_newest([heapq.heappop(retries)[1]])
                 path = queue.pop(timeout=0.5)
                 roots = current['roots']
-                root = root_for(path, roots) if path else None
+                root = root_for(path, roots_by_path(roots)) if path else None
                 if path is None or root is None:
                     continue
                 started = time.perf_counter()
@@ -1161,14 +1170,15 @@ def watch(
     try:
         while not stop.is_set():
             roots = current['roots']
+            by_path = roots_by_path(roots)
             registered = False
-            for batch in watch_changes([root.path for root in roots], accepts_live_event(roots), stop):
+            for batch in watch_changes([root.path for root in roots], accepts_live_event(by_path), stop):
                 if not registered:
                     registered = True
                     catch_up_due.set()
                 by_root: dict[Path, list[Path]] = {}
                 for path in batch:
-                    root = root_for(path, roots)
+                    root = root_for(path, by_path)
                     if root is not None and not is_worktree_event(path):
                         by_root.setdefault(root.path, []).append(path)
                 for root_path, paths in by_root.items():
@@ -1185,11 +1195,11 @@ def watch(
         worker.join()
 
 
-def accepts_live_event(roots: list[LiveRoot]) -> Callable[[Path], bool]:
-    """The filter a watch over roots applies to each raw event, before anything reads the disk."""
+def accepts_live_event(by_path: dict[Path, LiveRoot]) -> Callable[[Path], bool]:
+    """The filter a watch applies to each raw event, before anything reads the disk. by_path is its roots_by_path."""
 
     def accepts(path: Path) -> bool:
-        root = root_for(path, roots)
+        root = root_for(path, by_path)
         return root is not None and (is_worktree_event(path) or could_be_indexed(path, root.path, root.exclude))
 
     return accepts
