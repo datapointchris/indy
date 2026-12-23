@@ -369,9 +369,9 @@ def qualified(alias: str, columns: Sequence[str]) -> str:
 
 
 # Temp views named for the base's tables. SQLite resolves an unqualified name in the temp
-# schema before main, so every query in this module reads base and overlay as one store
-# without naming either. Overlay ids are negated, which keeps an id unique across both.
-# `indexed_file` leaves out extractor_version: no read uses it, and a base built before
+# schema before main, so a query in this module reads base and overlay as one store without
+# naming either. Vector search is the exception, and names each store. Overlay ids are negated,
+# which keeps an id unique across both. `indexed_file` leaves out extractor_version: no read uses it, and a base built before
 # the column existed would otherwise refuse the view.
 OVERLAY_VIEWS = f"""
     CREATE TEMP VIEW shadowed AS
@@ -679,6 +679,33 @@ def nearest_chunk_ids(conn: sqlite3.Connection, schema: str, query: bytes, limit
     return [(row['distance'], sign * row['rowid']) for row in rows]
 
 
+# One row of the `chunk` view, read by primary key from the store that the id's sign names. The
+# view itself lists every shadowed file and computes every overlay id on each read, so a lookup
+# through it costs the whole overlay.
+OVERLAY_CHUNK_BY_ID = f"""
+    SELECT -c.id AS id, {qualified('c', CHUNK_COLUMNS)}, f.branch
+    FROM overlay.chunk c JOIN overlay.indexed_file f ON f.file_path = c.file_path
+    WHERE c.id = -:id
+"""
+UNSHADOWED_BASE_CHUNK_BY_ID = f"""
+    SELECT b.id, {qualified('b', CHUNK_COLUMNS)}, NULL AS branch
+    FROM main.chunk b
+    WHERE b.id = :id
+      AND NOT EXISTS (SELECT 1 FROM overlay.indexed_file f WHERE f.file_path = b.file_path)
+      AND NOT EXISTS (SELECT 1 FROM overlay.tombstone t WHERE t.file_path = b.file_path)
+"""
+BASE_CHUNK_BY_ID = 'SELECT * FROM main.chunk WHERE id = :id'
+
+
+def get_chunk(conn: sqlite3.Connection, chunk_id: int, overlaid: bool) -> sqlite3.Row | None:
+    """One chunk by its id, negative for an overlay row, or None for a base row in a file the overlay holds."""
+    if chunk_id < 0:
+        statement = OVERLAY_CHUNK_BY_ID
+    else:
+        statement = UNSHADOWED_BASE_CHUNK_BY_ID if overlaid else BASE_CHUNK_BY_ID
+    return conn.execute(statement, {'id': chunk_id}).fetchone()
+
+
 def search_chunks(
     conn: sqlite3.Connection,
     embedding: list[float],
@@ -695,19 +722,20 @@ def search_chunks(
 
     With an overlay attached, each store is searched on its own and the hits merged by
     distance. A vec0 MATCH needs the virtual table itself, so no view can merge them. A base
-    hit in a file the overlay holds finds no row in the `chunk` view and is dropped there.
+    hit in a file the overlay holds finds no row in get_chunk and is dropped there.
     """
     # Oversample to ensure enough results survive metadata filtering
     candidate_limit = min(limit * 20, 1000)
     query = sqlite_vec.serialize_float32(embedding)
 
+    overlaid = overlay_applied(conn)
     hits = nearest_chunk_ids(conn, 'main', query, candidate_limit)
-    if overlay_applied(conn):
+    if overlaid:
         hits = sorted(hits + nearest_chunk_ids(conn, 'overlay', query, candidate_limit))
 
     results = []
     for distance, chunk_id in hits:
-        chunk = conn.execute('SELECT * FROM chunk WHERE id = ?', (chunk_id,)).fetchone()
+        chunk = get_chunk(conn, chunk_id, overlaid)
         if chunk is None:
             continue
         if repo and chunk['repo'] != repo:

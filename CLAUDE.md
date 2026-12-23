@@ -26,7 +26,8 @@ SQLite resolves an unqualified name in the temp schema first, so every query in
 `storage.py` reads the merged store without naming either one. Overlay ids are negated in
 the views, which keeps an id unique across both. Vector search is the exception: a vec0
 MATCH needs the virtual table itself, so `search_chunks` runs KNN on each store and merges
-by distance. A machine with no overlay attaches nothing and reads the base alone.
+by distance. `get_chunk` then reads each hit by primary key from the store that its id's sign
+names, since a lookup by id through the `chunk` view costs the whole overlay. A machine with no overlay attaches nothing and reads the base alone.
 
 **The overlay is written in place, and that is safe only because nothing syncs it.** It
 lives in the cache directory, never under `data_dir`, which is the directory a syncer
