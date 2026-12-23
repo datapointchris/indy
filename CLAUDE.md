@@ -191,8 +191,10 @@ EOF
   ancestors, or a subclass that does not override `b`; `.b` on a parameter annotated with one of
   those other classes (`typed`); and a bare `b` in a file named `A`. A subclass that defines `b`
   is cut off with everything below it, because its override is a different method. Every caller
-  carries the rule that matched it as `via`. A call of `.b` on an untyped receiver is a
-  `candidate`, listed after every resolved caller and counted apart from them in the header.
+  carries the rule that matched it as `via`. A call of `.b` on an untyped receiver that has a
+  name, as `x.b()` or `self.x.b()`, is a `candidate`, listed after every resolved caller and
+  counted apart from them in the header. A call on another call's result or on a subscript is
+  stored with no module hint, as a bare `b()` is, so it is never a candidate. `deps b` lists it.
   Matching a method by name alone buries the real caller among every unrelated `.install` in the
   index. Exact resolution and inferred types are a type checker's job, so these rules leave
   them to scip-python.

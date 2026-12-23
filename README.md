@@ -133,10 +133,15 @@ extra paths included. A result from a linked worktree carries `@branch`.
   override the member
 - `typed`, `.member` on a parameter annotated with one of those other classes
 - `module`, a bare `member` in a file named after the owner that does not import it
-- `candidate`, `.member` on a receiver nothing types
+- `candidate`, `.member` called on a named receiver that nothing types, as `thing.member()` or
+  `self.thing.member()`
 
 Candidates come after every resolved caller, and are counted apart from them. Matching a method by
 name alone buries the real caller among every unrelated method of that name in the index.
+
+The syntactic rules never make a candidate of a call on another call's result, such as
+`make().member()`, or on a subscript, such as `items[0].member()`. `indy deps member` lists both,
+among every use of that name.
 
 `indy index` also runs [scip-python](https://github.com/sourcegraph/scip-python), Pyright's indexer,
 over each Python repo in your own registry. Where it ran, `deps` takes that repo's callers from the

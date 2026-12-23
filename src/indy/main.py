@@ -792,7 +792,9 @@ def deps(
     Each caller says how it matched: call, reference (used as a value), self, typed (a
     parameter annotated with a base class or a subclass of the owner), module (a bare name in
     the owner's own file), or candidate. A candidate is a call by method name on an untyped
-    receiver, listed after every resolved caller.
+    receiver that has a name, as `thing.member()`, listed after every resolved caller. A call
+    on another call's result or on a subscript is not a candidate. Look up the bare member
+    name to list those.
 
     In a repo the last full index ran scip-python over, callers come from its type checker.
     Two more labels appear there: inferred (a call on a receiver only a type checker types,

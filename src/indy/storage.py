@@ -1021,8 +1021,9 @@ def get_member_callers(conn: sqlite3.Connection, owner: str, member: str, repo: 
       not override `member`;
     - `typed`: `.member` on a parameter annotated with one of those classes other than the owner;
     - `module`: a bare `member` in a file named after the owner that does not import it;
-    - `candidate`: `.member` called on a receiver nothing types. Listed after every resolved row,
-      when the owner is an indexed class or no rule above matched anything.
+    - `candidate`: `.member` called on a named receiver that nothing types. Listed after every
+      resolved row, when the owner is an indexed class or no rule above matched anything. A call
+      on another call's result or on a subscript has no hint, so its row reads as a bare `member`.
     """
     name = owner.rpartition('.')[2]
     classes = get_class_lineage(conn, owner) | get_class_lineage(conn, name) | get_class_heirs(conn, name, member)
