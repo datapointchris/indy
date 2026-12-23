@@ -169,10 +169,10 @@ EOF
   it cannot narrow by repo or language. `search_chunks` takes a multiple of the asked-for limit,
   up to a cap, and filters those candidates in Python. Its `candidate_limit` sets both numbers.
   A narrow filter can therefore return fewer results than asked for.
-- **`service.embed_text` is the one door to ollama, and it checks the vector, not only the
-  status.** An unreachable server, a non-200 answer, a 200 with an empty `embeddings` list,
-  or a vector whose width is not `EMBEDDING_DIM` each raise `EmbeddingError`, naming the host
-  or the model. Indexing records that against the file for `indy errors`, and a search prints
+- **`service.embed_texts` is the one door to ollama, and it checks the vectors, not only the
+  status.** An unreachable server, a non-200 answer, a 200 with fewer or more vectors than
+  texts, or a vector whose width is not `EMBEDDING_DIM` each raise `EmbeddingError`, naming the
+  host or the model. Indexing records that against the file for `indy errors`, and a search prints
   it and exits 1. `warm_model` also posts to ollama and
   discards the response, so nothing it receives is checked.
 - **No git post-commit hook** — `indy watch` sees every save, committed or not, and a

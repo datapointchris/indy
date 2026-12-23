@@ -181,7 +181,7 @@ def repo(tmp_path, monkeypatch):
     """The fixture repo, with a venv in place, and a stub embedding standing in for ollama."""
     monkeypatch.setattr(storage, 'DB_PATH', tmp_path / 'indy.db')
     monkeypatch.setattr(storage, 'WORKING_DB_PATH', tmp_path / 'indy.db.building')
-    monkeypatch.setattr(service, 'embed_text', lambda text: [0.1] * config.EMBEDDING_DIM)
+    monkeypatch.setattr(service, 'embed_texts', lambda texts: [[0.1] * config.EMBEDDING_DIM for _ in texts])
     root = tmp_path / 'r'
     (root / 'src' / 'pkg').mkdir(parents=True)
     (root / 'src' / 'pkg' / 'registry.py').write_text(REGISTRY_PY)

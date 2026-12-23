@@ -93,7 +93,7 @@ def repo(tmp_path, monkeypatch):
     """The fixture repo, indexed once with a stub embedding."""
     monkeypatch.setattr(storage, 'DB_PATH', tmp_path / 'indy.db')
     monkeypatch.setattr(storage, 'WORKING_DB_PATH', tmp_path / 'indy.db.building')
-    monkeypatch.setattr(service, 'embed_text', lambda text: [0.1] * config.EMBEDDING_DIM)
+    monkeypatch.setattr(service, 'embed_texts', lambda texts: [[0.1] * config.EMBEDDING_DIM for _ in texts])
     root = tmp_path / 'repo'
     for relative, body in {'src/pkg/steps.py': STEPS_PY, 'src/pkg/registry.py': REGISTRY_PY, 'tests/test_steps.py': TEST_STEPS_PY}.items():
         (root / relative).parent.mkdir(parents=True, exist_ok=True)
@@ -183,11 +183,11 @@ def test_a_new_extractor_reaches_files_whose_content_did_not_change(repo, monkey
 
     embedded: list[str] = []
 
-    def embed_text(text):
-        embedded.append(text)
-        return [0.1] * config.EMBEDDING_DIM
+    def embed_texts(texts):
+        embedded.extend(texts)
+        return [[0.1] * config.EMBEDDING_DIM for _ in texts]
 
-    monkeypatch.setattr(service, 'embed_text', embed_text)
+    monkeypatch.setattr(service, 'embed_texts', embed_texts)
     service.index_path(repo, 'r')
 
     assert embedded == []

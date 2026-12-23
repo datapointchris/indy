@@ -19,6 +19,8 @@ from dataclasses import asdict
 from dataclasses import dataclass
 from dataclasses import replace
 from enum import StrEnum
+from functools import cache
+from itertools import batched
 from pathlib import Path
 from typing import Literal
 from typing import get_args
@@ -166,28 +168,44 @@ StageCallback = Callable[[IndexStage], None]
 
 EMBED_TIMEOUT_SECONDS = 30.0
 
+# How many texts one request carries. They share one EMBED_TIMEOUT_SECONDS, and a model running on
+# a CPU can take seconds over each, so the batch stays small. Most of what a batch saves is saved
+# by this size, because the rest of each text's cost is its own.
+EMBED_BATCH_TEXTS = 8
+
 
 class EmbeddingError(Exception):
     """ollama could not be reached, or did not return a vector the index can store."""
 
 
+@cache
+def ollama_client() -> httpx2.Client:
+    """The one client every embedding goes through, so its TLS context and connection are set up once.
+
+    Built on first use, because building it is slow and most commands embed nothing.
+    """
+    return httpx2.Client(timeout=EMBED_TIMEOUT_SECONDS)
+
+
 def embed_text(text: str) -> list[float]:
-    """One vector for `text`, at the width the vector table stores.
+    """One vector for `text`, as embed_texts returns it."""
+    return embed_texts([text])[0]
+
+
+def embed_texts(texts: list[str]) -> list[list[float]]:
+    """One vector for each of `texts`, in order, at the width the vector table stores.
 
     Every embedding indexing, `watch` and `search` make comes through here, and every way it
     can fail raises EmbeddingError. The request is guarded down to httpx2's base exception, so
     a stopped server reads as a sentence naming ollama rather than a transport traceback.
-    A 200 says the request was served, not that it produced a usable vector: an empty
-    `embeddings` list would otherwise surface as an IndexError, and a model of another width
-    as a sqlite-vec dimension error on insert, and neither names the model. So the shape is
-    checked here, and the failure is recorded against the file as `indy errors` shows it.
+    A 200 says the request was served, not that it produced usable vectors: a short
+    `embeddings` list would otherwise leave a text with no vector or another text's, and a
+    model of another width would surface as a sqlite-vec dimension error on insert, and
+    neither names the model. So the shape is checked here, and the failure is recorded against
+    the file as `indy errors` shows it.
     """
     try:
-        response = httpx2.post(
-            f'{OLLAMA_HOST}/api/embed',
-            json={'model': OLLAMA_MODEL, 'input': text},
-            timeout=EMBED_TIMEOUT_SECONDS,
-        )
+        response = ollama_client().post(f'{OLLAMA_HOST}/api/embed', json={'model': OLLAMA_MODEL, 'input': texts})
     except httpx2.HTTPError as exc:
         if isinstance(exc, (httpx2.ConnectError, httpx2.ConnectTimeout)):
             problem = f'Cannot reach ollama at {OLLAMA_HOST}'
@@ -205,11 +223,13 @@ def embed_text(text: str) -> list[float]:
     if response.status_code != 200:
         body = payload.get('error', response.text) if isinstance(payload, dict) else response.text
         raise EmbeddingError(f'ollama at {OLLAMA_HOST} refused to embed with {OLLAMA_MODEL} ({response.status_code}): {body}')
-    embeddings = (payload.get('embeddings') if isinstance(payload, dict) else None) or [[]]
-    vector: list[float] = embeddings[0]
-    if len(vector) != EMBEDDING_DIM:
-        raise EmbeddingError(f'{OLLAMA_MODEL} returned a {len(vector)}-dimension embedding, and the index stores {EMBEDDING_DIM}')
-    return vector
+    vectors: list[list[float]] = (payload.get('embeddings') if isinstance(payload, dict) else None) or []
+    if len(vectors) != len(texts):
+        raise EmbeddingError(f'{OLLAMA_MODEL} returned {len(vectors)} embeddings for {len(texts)} texts')
+    for vector in vectors:
+        if len(vector) != EMBEDDING_DIM:
+            raise EmbeddingError(f'{OLLAMA_MODEL} returned a {len(vector)}-dimension embedding, and the index stores {EMBEDDING_DIM}')
+    return vectors
 
 
 def read_first_line(path: Path) -> str:
@@ -438,12 +458,10 @@ def embed_missing(chunks: list[Chunk], vectors: dict[str, bytes | list[float]]) 
     An embedding depends only on its text and the model, so a text already in vectors, or
     repeated within the file, is embedded once.
     """
-    embedded = 0
-    for chunk in chunks:
-        if chunk.text not in vectors:
-            vectors[chunk.text] = embed_text(chunk.text)
-            embedded += 1
-    return embedded
+    missing = list(dict.fromkeys(chunk.text for chunk in chunks if chunk.text not in vectors))
+    for batch in batched(missing, EMBED_BATCH_TEXTS, strict=False):
+        vectors.update(zip(batch, embed_texts(list(batch)), strict=True))
+    return len(missing)
 
 
 def insert_chunks(

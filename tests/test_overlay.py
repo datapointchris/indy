@@ -33,8 +33,8 @@ def paint(rows):
 """
 
 
-def fake_embedding(text: str) -> list[float]:
-    return [byte / 255 for byte in hashlib.sha256(text.encode()).digest()] * 24
+def fake_embeddings(texts: list[str]) -> list[list[float]]:
+    return [[byte / 255 for byte in hashlib.sha256(text.encode()).digest()] * 24 for text in texts]
 
 
 @pytest.fixture
@@ -42,11 +42,11 @@ def embedded(monkeypatch):
     """Every text sent to the embedding model, in order."""
     calls: list[str] = []
 
-    def embed(text: str) -> list[float]:
-        calls.append(text)
-        return fake_embedding(text)
+    def embed(texts: list[str]) -> list[list[float]]:
+        calls.extend(texts)
+        return fake_embeddings(texts)
 
-    monkeypatch.setattr(service, 'embed_text', embed)
+    monkeypatch.setattr(service, 'embed_texts', embed)
     return calls
 
 

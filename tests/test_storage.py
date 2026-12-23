@@ -292,7 +292,7 @@ def test_clearing_errors_swaps_a_new_index_in(existing_index):
 @pytest.fixture
 def stub_embedding(monkeypatch):
     """Indexing without ollama. What the vector holds is irrelevant to which rows survive."""
-    monkeypatch.setattr(service, 'embed_text', lambda text: [0.1] * config.EMBEDDING_DIM)
+    monkeypatch.setattr(service, 'embed_texts', lambda texts: [[0.1] * config.EMBEDDING_DIM for _ in texts])
 
 
 def index_once(root, label='r', on_progress=None):

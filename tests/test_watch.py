@@ -21,7 +21,7 @@ from indy.repos import TargetKind
 
 from .test_overlay import build_base_elsewhere
 from .test_overlay import callers
-from .test_overlay import fake_embedding
+from .test_overlay import fake_embeddings
 from .test_overlay import symbols
 
 
@@ -48,7 +48,7 @@ def repo(tmp_path, monkeypatch):
     """A committed git repo registered as the one owned target, indexed into a base."""
     monkeypatch.setattr(storage, 'DB_PATH', tmp_path / 'indy.db')
     monkeypatch.setattr(storage, 'WORKING_DB_PATH', tmp_path / 'indy.db.building')
-    monkeypatch.setattr(service, 'embed_text', fake_embedding)
+    monkeypatch.setattr(service, 'embed_texts', fake_embeddings)
     monkeypatch.setattr(service, 'warm_model', lambda: None)
     root = tmp_path / 'repo'
     root.mkdir()
