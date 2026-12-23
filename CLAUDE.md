@@ -260,9 +260,11 @@ EOF
   `indexed_file.indexed_at`, which moves only when a file's content changes. `repos` and `stats`
   print that second date for each repo, so it says when a changed file last went in, never when
   the repo was last scanned. `errors` states no horizon either.
-- **Age, and no count of files changed since** — counting them needs a gitignore-aware walk of
-  every target on a read that must stay cheap, and a stat-only approximation cannot see a *new*
-  file, so it would report zero for exactly the case the freshness line exists to catch.
+- **The freshness line gives age, and counts only the files the overlay holds** — `indy watch`
+  has already recorded those, so counting them reads two small tables. Where it has never run,
+  the line gives age alone. Counting every file changed since the scan needs a gitignore-aware
+  walk of every target on a read that must stay cheap. A stat-only approximation cannot see a
+  *new* file, so it would report zero for exactly the case the freshness line exists to catch.
 - **Settings resolve env var → config.toml → default, and report which layer won** — an empty
   search usually means indy is reading a different config file, or none, from the one edited, so
   `indy config show` prints the source next to the value.
