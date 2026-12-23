@@ -19,6 +19,7 @@ from indy.config import CONFIG_EXTENSIONS
 from indy.config import DOC_EXTENSIONS
 from indy.config import PROSE_CHUNK_OVERLAP
 from indy.config import PROSE_CHUNK_SIZE
+from indy.config import SYMBOL_CHUNK_MAX_CHARS
 from indy.config import WHOLE_FILE_MAX_CHARS
 
 LANGUAGE_MAP = {
@@ -204,15 +205,15 @@ def split_large_function(
     module: str | None,
     parent_name: str | None = None,
 ) -> list[Chunk]:
-    """Break a function > 1500 chars into sub-chunks at nested function boundaries."""
+    """Break a function longer than SYMBOL_CHUNK_MAX_CHARS into sub-chunks at nested function boundaries."""
     nested = [n for n in ast.walk(node) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n is not node]
 
     if not nested:
-        # No nested functions — truncate to 1500 chars rather than losing the symbol entirely
+        # No nested functions — truncate rather than losing the symbol entirely
         text = extract_lines(lines, node)
         return [
             Chunk(
-                text=text[:1500],
+                text=text[:SYMBOL_CHUNK_MAX_CHARS],
                 file_path=file_path,
                 repo=repo,
                 language='python',
@@ -285,7 +286,7 @@ def chunk_python(file_path: str, content: str, repo: str) -> list[Chunk]:
     for node in tree.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             text = extract_lines(lines, node)
-            if len(text) > 1500:
+            if len(text) > SYMBOL_CHUNK_MAX_CHARS:
                 chunks.extend(split_large_function(node, lines, file_path, repo, module))
             else:
                 chunks.append(
@@ -320,7 +321,7 @@ def chunk_python(file_path: str, content: str, repo: str) -> list[Chunk]:
             for item in node.body:
                 if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
                     text = extract_lines(lines, item)
-                    if len(text) > 1500:
+                    if len(text) > SYMBOL_CHUNK_MAX_CHARS:
                         chunks.extend(split_large_function(item, lines, file_path, repo, module, parent_name=node.name))
                     else:
                         chunks.append(
@@ -444,7 +445,7 @@ def ts_walk(
         start = node.start_point[0]
         end = node.end_point[0] + 1
         text = '\n'.join(lines[start:end])
-        if len(text) > 1500:
+        if len(text) > SYMBOL_CHUNK_MAX_CHARS:
             # Large symbol — fall back to code splitter for this node only
             chunks.extend(chunk_code(file_path, text, repo, language))
         else:

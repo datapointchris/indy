@@ -260,6 +260,9 @@ CODE_CHUNK_OVERLAP = 80
 PROSE_CHUNK_SIZE = 400
 PROSE_CHUNK_OVERLAP = 50
 
+# The longest function or method kept whole as one chunk, in any language parsed by symbol.
+SYMBOL_CHUNK_MAX_CHARS = 1_500
+
 # nomic-embed-text runs at a 2048-token context under ollama, which 500s rather than
 # truncating. Measured boundary is ~10,000 chars of prose; this leaves headroom for
 # dense content like minified JSON, which tokenizes closer to 2 chars per token.
