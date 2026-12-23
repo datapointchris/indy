@@ -986,7 +986,7 @@ def config_show(
     table.add_column('From')
     for setting in described['settings']:
         missing = '' if setting['exists'] else '  (missing)'
-        table.add_row(setting['name'], f'{literal_markup(setting["value"])}{missing}', setting['source'])
+        table.add_row(setting['name'], f'{literal_markup(setting["value"]) or "(none)"}{missing}', setting['source'])
     console.print(table)
 
     if described['extra_paths']:

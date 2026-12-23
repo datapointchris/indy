@@ -39,7 +39,7 @@ from indy.config import CONFIG_EXTENSIONS
 from indy.config import CONFIG_PATH
 from indy.config import DOC_EXTENSIONS
 from indy.config import EMBEDDING_DIM
-from indy.config import EXTRA_PATHS_RAW
+from indy.config import EXTRA_PATHS_KEY
 from indy.config import MAX_FILE_SIZE_BYTES
 from indy.config import OLLAMA_HOST
 from indy.config import OLLAMA_MODEL
@@ -48,6 +48,7 @@ from indy.config import SKIP_DIRS
 from indy.config import SKIP_FILES
 from indy.config import compact_path
 from indy.config import expand_path
+from indy.config import resolve_extra_paths
 from indy.config import resolve_setting
 from indy.repos import IndexTarget
 from indy.repos import all_index_targets
@@ -1613,8 +1614,11 @@ def describe_config() -> dict:
     Reports paths rather than validating them: a registry indy has not been pointed at
     yet is the normal state of a fresh install, not an error.
     """
+    extra_paths, extra_paths_source = resolve_extra_paths()
     settings = [
         *(describe_setting(key) for key in SETTINGS),
+        # Listed when empty too: an `[]` in the environment hides the config file's entries.
+        {'name': EXTRA_PATHS_KEY, 'value': ', '.join(entry['name'] for entry in extra_paths), 'source': extra_paths_source, 'exists': True},
         {'name': 'overlay', 'value': str(overlay_path()), 'source': 'derived from data_dir', 'exists': overlay_path().exists()},
     ]
     return {
@@ -1622,6 +1626,6 @@ def describe_config() -> dict:
         'config_file_exists': CONFIG_PATH.exists(),
         'settings': settings,
         'extra_paths': [
-            {'name': entry['name'], 'path': entry['path'], 'exists': Path(entry['path']).expanduser().exists()} for entry in EXTRA_PATHS_RAW
+            {'name': entry['name'], 'path': entry['path'], 'exists': Path(entry['path']).expanduser().exists()} for entry in extra_paths
         ],
     }

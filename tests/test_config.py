@@ -35,20 +35,21 @@ def test_env_var_beats_the_config_file(tmp_path, monkeypatch):
 def test_extra_paths_default_to_none(monkeypatch):
     """Which loose directories are worth indexing is a property of the machine."""
     monkeypatch.delenv('INDY_EXTRA_PATHS', raising=False)
-    assert config.resolve_extra_paths({}) == []
+    assert config.resolve_extra_paths({}) == ([], 'default')
 
 
 def test_extra_paths_come_from_the_config_file(monkeypatch):
     monkeypatch.delenv('INDY_EXTRA_PATHS', raising=False)
     entries = [{'name': 'writing', 'path': '~/writing'}]
-    assert config.resolve_extra_paths({'extra_paths': entries}) == entries
+    assert config.resolve_extra_paths({'extra_paths': entries}) == (entries, str(config.CONFIG_PATH))
 
 
 def test_extra_paths_env_var_takes_json(monkeypatch):
     monkeypatch.setenv('INDY_EXTRA_PATHS', '[{"name": "scratch", "path": "/tmp/scratch"}]')
-    assert config.resolve_extra_paths({'extra_paths': [{'name': 'writing', 'path': '~/writing'}]}) == [
-        {'name': 'scratch', 'path': '/tmp/scratch'}
-    ]
+    assert config.resolve_extra_paths({'extra_paths': [{'name': 'writing', 'path': '~/writing'}]}) == (
+        [{'name': 'scratch', 'path': '/tmp/scratch'}],
+        '$INDY_EXTRA_PATHS',
+    )
 
 
 def test_missing_config_file_is_not_fatal(tmp_path):

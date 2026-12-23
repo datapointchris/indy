@@ -140,8 +140,8 @@ def resolve_path(key: str, config: dict[str, Any] | None = None) -> Path:
     return Path(resolve_setting(key, config)[0])
 
 
-def resolve_extra_paths(config: dict[str, Any] | None = None) -> list[dict[str, str]]:
-    """Non-repo roots to index, as [[extra_paths]] tables of name and path.
+def resolve_extra_paths(config: dict[str, Any] | None = None) -> tuple[list[dict[str, str]], str]:
+    """Non-repo roots to index, as [[extra_paths]] tables of name and path, and the layer that supplied them.
 
     The env var carries the same shape as JSON, for a one-off run against a directory
     that does not belong in the config file. Either layer holding anything else raises
@@ -151,20 +151,22 @@ def resolve_extra_paths(config: dict[str, Any] | None = None) -> list[dict[str, 
     config = USER_CONFIG if config is None else config
     raw = os.environ.get('INDY_EXTRA_PATHS')
     if raw:
-        layer = '$INDY_EXTRA_PATHS'
+        source = layer = '$INDY_EXTRA_PATHS'
         try:
             entries = json.loads(raw)
         except json.JSONDecodeError as exc:
             raise ConfigError(f'{layer} is not valid JSON: {exc}') from exc
+    elif EXTRA_PATHS_KEY in config:
+        source, layer = str(CONFIG_PATH), f'{CONFIG_PATH}: {EXTRA_PATHS_KEY}'
+        entries = config[EXTRA_PATHS_KEY]
     else:
-        layer = f'{CONFIG_PATH}: {EXTRA_PATHS_KEY}'
-        entries = config.get(EXTRA_PATHS_KEY, [])
+        return [], 'default'
     well_formed = isinstance(entries, list) and all(
         isinstance(entry, dict) and all(isinstance(entry.get(key), str) for key in ('name', 'path')) for entry in entries
     )
     if not well_formed:
         raise ConfigError(f'{layer} must be a list of entries, each with a string name and path')
-    return list(entries)
+    return list(entries), source
 
 
 INDY_DIR = resolve_path('data_dir')
@@ -189,7 +191,7 @@ REPOS_REGISTRY = resolve_path('repos_registry')
 EXEMPLAR_REGISTRY = resolve_path('exemplar_registry')
 
 try:
-    EXTRA_PATHS_RAW: list[dict[str, str]] = resolve_extra_paths()
+    EXTRA_PATHS_RAW: list[dict[str, str]] = resolve_extra_paths()[0]
 except ConfigError as fault:
     EXTRA_PATHS_RAW = []
     CONFIG_FAULT = CONFIG_FAULT or fault
