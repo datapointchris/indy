@@ -423,7 +423,7 @@ def prune_missing_files(conn: sqlite3.Connection, repo_name: str, root: Path) ->
     content.
     """
     prefix = root_prefix(root)
-    stale = [path for path in get_repo_file_paths(conn, repo_name) if path.startswith(prefix) and not Path(expand_path(path)).exists()]
+    stale = [path for path in get_repo_file_paths(conn, [repo_name]) if path.startswith(prefix) and not Path(expand_path(path)).exists()]
     for path in stale:
         delete_file_chunks(conn, path)
         delete_file_references(conn, path)
@@ -1542,7 +1542,7 @@ def get_dependencies(
     repos = resolve_ownership_filter(owned)
     conn = get_read_db()
     try:
-        files = None if repos is None else {path for name in repos for path in get_repo_file_paths(conn, name)}
+        files = None if repos is None else set(get_repo_file_paths(conn, repos))
 
         def in_scope(rows: list[dict]) -> list[dict]:
             return rows if files is None else [row for row in rows if row['source_file'] in files]

@@ -774,9 +774,13 @@ def delete_error_files(conn: sqlite3.Connection) -> int:
     return cursor.rowcount
 
 
-def get_repo_file_paths(conn: sqlite3.Connection, repo: str) -> list[str]:
-    """Every file path the manifest holds for a repo, whatever its status."""
-    return [row[0] for row in conn.execute('SELECT file_path FROM indexed_file WHERE repo = ?', (repo,))]
+def get_repo_file_paths(conn: sqlite3.Connection, repos: Collection[str]) -> list[str]:
+    """Every file path the manifest holds under the given labels, whatever its status.
+
+    One statement for all of them, because `repo` has no index and each statement reads the whole table.
+    """
+    rows = conn.execute('SELECT file_path FROM indexed_file WHERE repo IN (SELECT value FROM json_each(?))', (json.dumps(sorted(repos)),))
+    return [row[0] for row in rows]
 
 
 def delete_indexed_file(conn: sqlite3.Connection, file_path: str) -> None:
