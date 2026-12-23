@@ -12,6 +12,7 @@ from indy import service
 from indy.main import indy_app
 from indy.repos import IndexTarget
 from indy.repos import TargetKind
+from indy.terminal_text import strip_control_sequences
 
 runner = CliRunner()
 
@@ -35,6 +36,13 @@ def test_version_is_one_line_naming_the_tool_and_exits_clean():
     assert result.exit_code == 0
     assert result.stdout.startswith('indy ')
     assert len(result.stdout.strip().splitlines()) == 1
+
+
+def test_indexed_text_keeps_no_sequence_a_terminal_would_act_on():
+    """Indexed files come from clones other people wrote, and OSC 52 alone writes the reader's clipboard."""
+    text = 'a\x1b]52;c;cHduZWQ=\x07b\x1b]0;title\x1b\\c\x1b[2J\x1b[31md\x9b1Ae\x1b(Bf\x07\r\x00\x85\tg\nh'
+
+    assert strip_control_sequences(text) == 'abcdef\tg\nh'
 
 
 def test_no_input_is_accepted_ahead_of_any_command():

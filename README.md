@@ -337,6 +337,8 @@ repos.py       Reads both registries and the extra paths into index targets, eac
                exemplar or extra
 config.py      XDG paths, config.toml loading, and constants
 charts.py      Terminal bar charts for `indy stats`
+terminal_text.py
+               Strips control sequences from indexed text, and escapes markup, before it prints
 ```
 
 Every caller goes through `service.py`. `main.py` never calls into `storage.py` directly.

@@ -34,6 +34,8 @@ from indy.repos import RegistryError
 from indy.repos import TargetKind
 from indy.repos import all_index_targets
 from indy.repos import get_target_by_name
+from indy.terminal_text import literal_markup
+from indy.terminal_text import strip_control_sequences
 
 
 def examples(*rows: tuple[str, str]) -> str:
@@ -155,7 +157,7 @@ def status(
     console.print(f'[bold]Files indexed:[/bold] {stats["total_files"]}  {repo_label}')
     console.print(f'[bold]Total chunks:[/bold]  {stats["total_chunks"]}')
     if stats['freshness']:
-        console.print(f'[dim]{describe_freshness(stats["freshness"])}[/dim]')
+        console.print(f'[dim]{literal_markup(describe_freshness(stats["freshness"]))}[/dim]')
 
     recent = stats.get('recent_runs', [])
     if recent:
@@ -164,7 +166,8 @@ def status(
         for run in recent:
             # A run that updated nothing may have failed on every changed file, and the error count below says so.
             added = f', +{run["chunks_added"]} chunks' if run['files_updated'] else ''
-            console.print(f'  {run["repo"]:<25s} scanned {run["files_scanned"]}, updated {run["files_updated"]}{added}')
+            label = literal_markup(f'{run["repo"]:<25s}')
+            console.print(f'  {label} scanned {run["files_scanned"]}, updated {run["files_updated"]}{added}')
 
     scip = [state for state in stats.get('scip', []) if state['reason'] != 'no Python files']
     if scip:
@@ -173,7 +176,8 @@ def status(
         console.print(f'[bold]scip-python:[/bold] {resolved} of {len(scip)} Python repos resolved')
         for state in scip:
             if state['status'] != 'ok':
-                console.print(f'  {state["repo"]:<25s} {describe_scip(state)}')
+                label = literal_markup(f'{state["repo"]:<25s}')
+                console.print(f'  {label} {describe_scip(state)}')
 
     error_count = stats.get('error_files', 0)
     if error_count:
@@ -264,14 +268,15 @@ def index(
     elif repo:
         target = get_target_by_name(repo)
         if target is None:
-            err_console.print(f'[red]No repo named {repo!r}.[/red]')
+            err_console.print(f'[red]No repo named {literal_markup(repr(repo))}.[/red]')
             match index_arguments_for_directory(repo):
                 case ['--path', directory]:
-                    err_console.print(f'  to index a path, run [bold]indy index --path {directory}[/bold]')
+                    err_console.print(f'  to index a path, run [bold]indy index --path {literal_markup(directory)}[/bold]')
                 case [label]:
+                    label = literal_markup(label)
                     err_console.print(f'  that path is [bold]{label}[/bold] — run [bold]indy index {label}[/bold]')
             for suggestion in suggest_target_names(repo):
-                err_console.print(f'  did you mean [bold]{suggestion}[/bold]?')
+                err_console.print(f'  did you mean [bold]{literal_markup(suggestion)}[/bold]?')
             err_console.print(
                 '  [bold]indy repos[/bold] lists the labels already indexed, '
                 'and [bold]indy config show[/bold] names the registries every other name comes from.'
@@ -303,7 +308,7 @@ def index(
                 else None
             )
             for target in targets:
-                task_id = progress.add_task(target.name, total=None, counts='', current_file='')
+                task_id = progress.add_task(literal_markup(target.name), total=None, counts='', current_file='')
                 result = session.index_target(target, on_progress=make_progress_callback(task_id))
                 results.append(result)
                 # Draw the target's closing tick before dropping its line, or it ends on the
@@ -340,7 +345,7 @@ def index(
     # Last on stderr, the line a scheduler keeps from a run that failed.
     stopped = [r['repo'] for r in results if r['error']]
     if stopped:
-        err_console.print(f'[red]An error stopped the index of {", ".join(stopped)} partway.[/red]')
+        err_console.print(f'[red]An error stopped the index of {literal_markup(", ".join(stopped))} partway.[/red]')
     if total_failed:
         files = 'file' if total_failed == 1 else 'files'
         err_console.print(f'[red]{total_failed} {files} failed to index.[/red] Run [bold]indy errors[/bold] for the reasons.')
@@ -374,7 +379,7 @@ def format_current_file(name: str) -> str:
     Escaped because the corpus contains filenames with square brackets — a route file called
     `[slug].md` is markup to rich, and it would swallow the name it is meant to show.
     """
-    return f'│ [green]{escape(name)}[/green]' if name else ''
+    return f'│ [green]{literal_markup(name)}[/green]' if name else ''
 
 
 def suggest_target_names(name: str) -> list[str]:
@@ -457,7 +462,7 @@ def describe_freshness(freshness: dict) -> str:
 
 def format_branch(row: dict) -> str:
     """` @branch` for a result from a linked worktree, or nothing for a main checkout's."""
-    return f' [yellow]@{escape(row["branch"])}[/yellow]' if row.get('branch') else ''
+    return f' [yellow]@{literal_markup(row["branch"])}[/yellow]' if row.get('branch') else ''
 
 
 def print_freshness(repo: str | None = None, owned: bool | None = None) -> None:
@@ -471,12 +476,12 @@ def print_freshness(repo: str | None = None, owned: bool | None = None) -> None:
     freshness = service.index_freshness(repo=repo, owned=owned)
     if freshness is None:
         return
-    console.print(f'[dim]{describe_freshness(freshness)}[/dim]')
+    console.print(f'[dim]{literal_markup(describe_freshness(freshness))}[/dim]')
 
 
 def print_index_result(result: dict) -> None:
     if result['error']:
-        status_str = f'[red]error: {result["error"]}[/red]'
+        status_str = f'[red]error: {literal_markup(result["error"])}[/red]'
     elif result['files_failed']:
         status_str = f'[red]{result["files_failed"]} failed[/red]'
     else:
@@ -485,7 +490,7 @@ def print_index_result(result: dict) -> None:
     # standing "pruned 0" would train the eye past the one run that removed something.
     pruned = f'-{result["files_pruned"]} deleted, ' if result.get('files_pruned') else ''
     console.print(
-        f'  {result["repo"]}: scanned {result["files_scanned"]}, '
+        f'  {literal_markup(result["repo"])}: scanned {result["files_scanned"]}, '
         f'updated {result["files_updated"]}, '
         f'{pruned}'
         f'+{result["chunks_added"]} chunks — {status_str}'
@@ -504,7 +509,7 @@ def describe_scip(state: dict) -> str:
             f'[dim]scip-python: {state["reference_count"]} references across {state["document_count"]} files in {state["seconds"]}s[/dim]'
         )
     color = 'yellow' if state['status'] == 'skipped' else 'red'
-    return f'[{color}]scip-python {state["status"]}: {escape(state["reason"] or "")}[/{color}]'
+    return f'[{color}]scip-python {state["status"]}: {literal_markup(state["reason"] or "")}[/{color}]'
 
 
 @indy_app.command(
@@ -534,11 +539,11 @@ def errors(
 
     for repo in sorted(by_repo):
         files = sorted(by_repo[repo], key=lambda f: f['file_path'])
-        console.print(f'\n[bold]{repo}[/bold] ({len(files)} error{"s" if len(files) != 1 else ""})')
+        console.print(f'\n[bold]{literal_markup(repo)}[/bold] ({len(files)} error{"s" if len(files) != 1 else ""})')
         for ef in files:
             msg = ef['status'].removeprefix('error: ').split('\n')[0]
-            console.print(f'  [red]✗[/red] {ef["file_path"]}')
-            console.print(f'    {msg}')
+            console.print(f'  [red]✗[/red] {literal_markup(ef["file_path"])}')
+            console.print(f'    {literal_markup(msg)}')
 
     console.print(f'\n{len(error_details)} total — run [bold]indy errors-clear[/bold] to remove')
 
@@ -575,7 +580,9 @@ def forget(
         raise typer.BadParameter(f'{repo!r} is not a label in the index. See the ones that are with `indy repos`.')
 
     removed = service.forget_repo(repo, on_stage=announce_stage)
-    console.print(f'Forgot [bold]{repo}[/bold]: {removed["files"]} files, {removed["chunks"]} chunks, {removed["runs"]} runs.')
+    console.print(
+        f'Forgot [bold]{literal_markup(repo)}[/bold]: {removed["files"]} files, {removed["chunks"]} chunks, {removed["runs"]} runs.'
+    )
     console.print('Run [bold]indy index[/bold] to re-index whatever is still a target.')
 
 
@@ -624,16 +631,16 @@ def print_live_change(change: service.LiveChange) -> None:
         'removed': 'deleted',
         'restored': 'matches the index again',
     }[change.action]
-    line = f'{clock()} {change.action:<8} {escape(change.file_path)}{format_branch(vars(change))} · {detail} · {change.seconds:.2f}s'
-    console.print(line, soft_wrap=True)
+    path = f'{literal_markup(change.file_path)}{format_branch(vars(change))}'
+    console.print(f'{clock()} {change.action:<8} {path} · {detail} · {change.seconds:.2f}s', soft_wrap=True)
 
 
 def print_note(message: str) -> None:
-    err_console.print(f'{clock()} {escape(message)}', soft_wrap=True)
+    err_console.print(f'{clock()} {literal_markup(message)}', soft_wrap=True)
 
 
 def print_problem(message: str) -> None:
-    err_console.print(f'{clock()} [red]{escape(message)}[/red]', soft_wrap=True)
+    err_console.print(f'{clock()} [red]{literal_markup(message)}[/red]', soft_wrap=True)
 
 
 SNIPPET_CHARS = 300
@@ -646,8 +653,10 @@ def print_snippet(text: str) -> None:
     The cut falls at the last line break within SNIPPET_CHARS, or at the last space where the
     opening has no line break, so no word is split. The text is wrapped at the terminal's width
     less the indent, and every wrapped line takes the indent, so none restarts at column 0.
-    Text prints the code as it is, where markup would read `list[str]` as a style tag.
+    Text prints the code as it is, where markup would read `list[str]` as a style tag. It leaves
+    control sequences in place, so those are stripped first.
     """
+    text = strip_control_sequences(text)
     shown = text[:SNIPPET_CHARS]
     if len(text) > SNIPPET_CHARS:
         cut = shown.rfind('\n')
@@ -722,8 +731,9 @@ def search(
         console.print('No results.')
 
     for i, r in enumerate(results, 1):
-        symbol = f' · {r["symbol_name"]}' if r.get('symbol_name') else ''
-        console.print(f'\n[bold cyan]{i}.[/bold cyan] {r["file_path"]}{format_branch(r)}{symbol}  (score: {r["score"]:.2f})')
+        symbol = f' · {literal_markup(r["symbol_name"])}' if r.get('symbol_name') else ''
+        path = f'{literal_markup(r["file_path"])}{format_branch(r)}'
+        console.print(f'\n[bold cyan]{i}.[/bold cyan] {path}{symbol}  (score: {r["score"]:.2f})')
         print_snippet(r['text'])
 
     print_freshness(repo=repo, owned=ownership)
@@ -751,11 +761,12 @@ def symbol(
         return
 
     if not results:
-        console.print(f'No symbol named {name!r} found.')
+        console.print(f'No symbol named {literal_markup(repr(name))} found.')
 
     for i, r in enumerate(results, 1):
         kind = f'{r["symbol_type"]} ' if r.get('symbol_type') else ''
-        console.print(f'\n[bold cyan]{i}.[/bold cyan] {kind}[bold]{r["symbol_name"]}[/bold] — {r["file_path"]}{format_branch(r)}')
+        path = f'{literal_markup(r["file_path"])}{format_branch(r)}'
+        console.print(f'\n[bold cyan]{i}.[/bold cyan] {kind}[bold]{literal_markup(r["symbol_name"])}[/bold] — {path}')
         print_snippet(r['text'])
 
     print_freshness(repo=repo, owned=ownership)
@@ -796,29 +807,30 @@ def deps(
     callers = result.get('callers', [])
     callees = result.get('callees', [])
     if not callers and not callees:
-        console.print(f'No references found for {symbol_name!r}. (Reference graph is Python-only.)')
+        console.print(f'No references found for {literal_markup(repr(symbol_name))}. (Reference graph is Python-only.)')
     else:
         if 'callers' in result:
             candidates = sum(c['via'] == 'candidate' for c in callers)
             counted = f'{len(callers) - candidates} resolved, {candidates} candidates' if candidates else str(len(callers))
-            console.print(f'\n[bold]Callers of {escape(symbol_name)}[/bold] ({counted})')
+            console.print(f'\n[bold]Callers of {literal_markup(symbol_name)}[/bold] ({counted})')
             if result['resolved_by_scip']:
-                console.print(f'[dim]  Resolved by scip-python in {", ".join(result["resolved_by_scip"])}.[/dim]')
+                console.print(f'[dim]  Resolved by scip-python in {literal_markup(", ".join(result["resolved_by_scip"]))}.[/dim]')
             if not callers:
                 console.print('  (none)')
             for c in callers:
-                caller = f'[cyan]{escape(c["source_symbol"] or "?")}[/cyan]'
+                caller = f'[cyan]{literal_markup(c["source_symbol"] or "?")}[/cyan]'
                 at = f':{c["line"]}' if c.get('line') else ''
-                print_hanging(f'  [magenta]{c["via"]:<9}[/magenta] ', f'{caller} — {escape(c["source_file"])}{at}{format_branch(c)}')
+                place = f'{literal_markup(c["source_file"])}{at}{format_branch(c)}'
+                print_hanging(f'  [magenta]{c["via"]:<9}[/magenta] ', f'{caller} — {place}')
 
         if 'callees' in result:
-            console.print(f'\n[bold]Callees of {escape(symbol_name)}[/bold] ({len(callees)})')
+            console.print(f'\n[bold]Callees of {literal_markup(symbol_name)}[/bold] ({len(callees)})')
             if not callees:
                 console.print('  (none)')
             for c in callees:
                 module_prefix = f'{c["target_module"]}.' if c.get('target_module') else ''
-                target = escape(f'{module_prefix}{c["target_symbol"]}')
-                print_hanging('  ', f'[cyan]{target}[/cyan] — {escape(c["source_file"])}{format_branch(c)}')
+                target = literal_markup(f'{module_prefix}{c["target_symbol"]}')
+                print_hanging('  ', f'[cyan]{target}[/cyan] — {literal_markup(c["source_file"])}{format_branch(c)}')
 
     print_freshness(repo=repo, owned=ownership)
 
@@ -839,7 +851,7 @@ def stats(
     if repo:
         history = service.repo_scan_history(repo)
         if not history and get_target_by_name(repo) is None:
-            err_console.print(f'[red]Repo {repo!r} not found. Exemplar clones are named owner/repo.[/red]')
+            err_console.print(f'[red]Repo {literal_markup(repr(repo))} not found. Exemplar clones are named owner/repo.[/red]')
             err_console.print('  [bold]indy repos[/bold] lists the labels the index holds.')
             raise typer.Exit(2)
         # A known repo that was never scanned is an empty answer at exit 0, in both text and --json output.
@@ -847,7 +859,7 @@ def stats(
             print_json({'repo': repo, 'scans': history})
             return
         if not history:
-            console.print(f'No scan history for {repo!r}. Run [bold]indy index {repo}[/bold] first.')
+            console.print(f'No scan history for {literal_markup(repr(repo))}. Run [bold]indy index {literal_markup(repo)}[/bold] first.')
             return
 
         labels = [h['started_at'][5:10] for h in history]
@@ -855,7 +867,7 @@ def stats(
         chunks_added = [float(h['chunks_added'] or 0) for h in history]
 
         streamline(
-            f'{repo} — files updated per scan',
+            f'{literal_markup(repo)} — files updated per scan',
             labels,
             files_updated,
             color='green',
@@ -863,7 +875,7 @@ def stats(
             console=console,
         )
         streamline(
-            f'{repo} — chunks added per scan',
+            f'{literal_markup(repo)} — chunks added per scan',
             labels,
             chunks_added,
             color='cyan',
@@ -885,7 +897,7 @@ def stats(
     by_files = sorted(repo_list, key=lambda r: r['file_count'], reverse=True)
     horizontal_bars(
         'Files per repo',
-        [r['repo'] for r in by_files],
+        [strip_control_sequences(r['repo']) for r in by_files],
         [float(r['file_count']) for r in by_files],
         color='green',
         console=console,
@@ -894,7 +906,7 @@ def stats(
     by_chunks = sorted(repo_list, key=lambda r: r['chunk_count'], reverse=True)
     horizontal_bars(
         'Chunks per repo',
-        [r['repo'] for r in by_chunks],
+        [strip_control_sequences(r['repo']) for r in by_chunks],
         [float(r['chunk_count']) for r in by_chunks],
         color='cyan',
         console=console,
@@ -903,7 +915,8 @@ def stats(
     by_date = sorted(repo_list, key=lambda r: r['last_indexed'], reverse=True)
     console.print('\n  [bold]Last indexed[/bold]')
     for r in by_date:
-        console.print(f'    {r["repo"]:<25s} {r["last_indexed"][:19]}')
+        label = literal_markup(f'{r["repo"]:<25s}')
+        console.print(f'    {label} {r["last_indexed"][:19]}')
 
     console.print()
 
@@ -933,7 +946,7 @@ def repos(
     table.add_column('Chunks', justify='right')
     table.add_column('Last indexed')
     for r in repo_list:
-        table.add_row(r['repo'], str(r['file_count']), str(r['chunk_count']), r['last_indexed'])
+        table.add_row(literal_markup(r['repo']), str(r['file_count']), str(r['chunk_count']), r['last_indexed'])
     console.print(table)
 
 
@@ -963,7 +976,7 @@ def config_show(
         print_json(described)
         return
 
-    console.print(f'Config file: {described["config_file"]}{"" if described["config_file_exists"] else "  (not present)"}')
+    console.print(f'Config file: {literal_markup(described["config_file"])}{"" if described["config_file_exists"] else "  (not present)"}')
 
     table = Table(show_header=True)
     table.add_column('Setting')
@@ -973,7 +986,7 @@ def config_show(
     table.add_column('From')
     for setting in described['settings']:
         missing = '' if setting['exists'] else '  (missing)'
-        table.add_row(setting['name'], f'{setting["value"]}{missing}', setting['source'])
+        table.add_row(setting['name'], f'{literal_markup(setting["value"])}{missing}', setting['source'])
     console.print(table)
 
     if described['extra_paths']:
@@ -981,7 +994,8 @@ def config_show(
         extras.add_column('Name')
         extras.add_column('Path', overflow='fold')
         for entry in described['extra_paths']:
-            extras.add_row(entry['name'], f'{entry["path"]}{"" if entry["exists"] else "  (missing)"}')
+            missing = '' if entry['exists'] else '  (missing)'
+            extras.add_row(literal_markup(entry['name']), f'{literal_markup(entry["path"])}{missing}')
         console.print(extras)
 
 
@@ -1034,12 +1048,12 @@ def main() -> None:
     them runs.
     """
     if config.CONFIG_FAULT:
-        err_console.print(f'[red]{escape(str(config.CONFIG_FAULT))}[/red]', soft_wrap=True)
+        err_console.print(f'[red]{literal_markup(config.CONFIG_FAULT)}[/red]', soft_wrap=True)
         sys.exit(1)
     try:
         indy_app()
     except (service.IndexNotFoundError, service.EmbeddingError, RegistryError) as exc:
-        err_console.print(f'[red]{escape(str(exc))}[/red]', soft_wrap=True)
+        err_console.print(f'[red]{literal_markup(exc)}[/red]', soft_wrap=True)
         sys.exit(1)
 
 
