@@ -57,6 +57,11 @@ ignore_missing_imports = true
 check_untyped_defs = true
 warn_return_any = false
 
+# Installed, and shipping no types.
+[[tool.mypy.overrides]]
+module = ["sqlite_vec.*"]
+ignore_missing_imports = true
+
 # `standard` replaces the per-rule opt-outs repos used to accumulate; basedpyright
 # defaults to `recommended`, which turns every one of them back on. Named
 # `pyright` so both basedpyright and Pylance read it.
