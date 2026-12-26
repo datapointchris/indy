@@ -152,6 +152,30 @@ def insert_statement(table: str, columns: Sequence[str]) -> str:
     return f'INSERT INTO {table} ({", ".join(columns)}) VALUES ({", ".join(":" + column for column in columns)})'
 
 
+# Indexes named for a hash of their definition, each under its prefix. CREATE INDEX IF NOT EXISTS
+# never reaches an index that already exists under its name, so a stable name would leave every
+# existing index on whatever definition first built it. Named for the definition, an edited one
+# installs beside the old, and drop_superseded_indexes removes the old.
+DEFINITION_NAMED_INDEXES = {
+    # The import check in `deps`, which asks whether a row's own file imports a name.
+    'idx_symref_file_kind_target': 'symbol_reference(source_file, ref_type, target_symbol)',
+}
+
+
+def definition_named_index(prefix: str) -> str:
+    """The name of the index DEFINITION_NAMED_INDEXES declares under prefix."""
+    return f'{prefix}_{hashlib.sha256(DEFINITION_NAMED_INDEXES[prefix].encode()).hexdigest()[:12]}'
+
+
+def drop_superseded_indexes(conn: sqlite3.Connection) -> None:
+    """Drop each index under a DEFINITION_NAMED_INDEXES prefix whose name no current definition hashes to."""
+    for prefix in DEFINITION_NAMED_INDEXES:
+        current = definition_named_index(prefix)
+        stale = conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND name GLOB ? AND name != ?", (f'{prefix}_*', current))
+        for (name,) in stale.fetchall():
+            conn.execute(f'DROP INDEX {name}')
+
+
 CONTENT_SCHEMA = f"""
     CREATE TABLE IF NOT EXISTS indexed_file (
         id           INTEGER PRIMARY KEY,
@@ -195,7 +219,10 @@ CONTENT_SCHEMA = f"""
     CREATE INDEX IF NOT EXISTS idx_symref_source ON symbol_reference(source_file);
     CREATE INDEX IF NOT EXISTS idx_symref_target ON symbol_reference(target_symbol);
     CREATE INDEX IF NOT EXISTS idx_symref_inherit ON symbol_reference(source_symbol) WHERE ref_type = 'inherit';
-"""
+""" + ''.join(
+    f'CREATE INDEX IF NOT EXISTS {definition_named_index(prefix)} ON {definition};\n'
+    for prefix, definition in DEFINITION_NAMED_INDEXES.items()
+)
 """The tables a file's content lives in, which the base and the overlay both hold."""
 
 
@@ -294,6 +321,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
         """
     )
     add_missing_column(conn, 'indexed_file', 'extractor_version', 'INTEGER NOT NULL DEFAULT 0')
+    drop_superseded_indexes(conn)
     conn.commit()
 
 
@@ -321,6 +349,7 @@ def init_overlay_schema(conn: sqlite3.Connection) -> None:
         """
     )
     add_missing_column(conn, 'indexed_file', 'branch', 'TEXT')
+    drop_superseded_indexes(conn)
     conn.commit()
 
 
