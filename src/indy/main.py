@@ -1,3 +1,4 @@
+import datetime as dt
 import difflib
 import importlib.metadata
 import json
@@ -437,6 +438,11 @@ def format_age(seconds: float) -> str:
             count = int(seconds // size)
             return f'{count} {unit}' if count == 1 else f'{count} {unit}s'
     return 'under a minute'
+
+
+def format_age_of(stamp: str) -> str:
+    """How long ago an ISO timestamp was, as `status` prints an age: `3 days ago`. --json keeps the stamp itself."""
+    return f'{format_age((dt.datetime.now(dt.UTC) - dt.datetime.fromisoformat(stamp)).total_seconds())} ago'
 
 
 def describe_freshness(freshness: dict) -> str:
@@ -918,7 +924,7 @@ def stats(
     console.print('\n  [bold]Last indexed[/bold]')
     for r in by_date:
         label = literal_markup(f'{r["repo"]:<25s}')
-        console.print(f'    {label} {r["last_indexed"][:19]}')
+        console.print(f'    {label} {format_age_of(r["last_indexed"])}')
 
     console.print()
 
@@ -948,7 +954,7 @@ def repos(
     table.add_column('Chunks', justify='right')
     table.add_column('Last indexed')
     for r in repo_list:
-        table.add_row(literal_markup(r['repo']), str(r['file_count']), str(r['chunk_count']), r['last_indexed'])
+        table.add_row(literal_markup(r['repo']), str(r['file_count']), str(r['chunk_count']), format_age_of(r['last_indexed']))
     console.print(table)
 
 
