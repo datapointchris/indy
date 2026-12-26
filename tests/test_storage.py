@@ -352,21 +352,32 @@ def test_a_reindex_counts_progress_against_the_changed_files(indy_dir, tmp_path,
 
 
 def test_an_index_that_could_not_embed_a_file_exits_1_and_keeps_the_rest(indy_dir, tmp_path, monkeypatch):
-    """The exit status is all a scheduler reads, so a run that lost files must not look clean."""
+    """The exit status is all a scheduler reads, so a run that lost files must not look clean.
+    A changed file that fails to embed keeps its last good chunks searchable."""
 
     def embed_texts(texts):
         if any('unembeddable' in text for text in texts):
             raise service.EmbeddingError('refused')
         return [[0.1] * config.EMBEDDING_DIM for _ in texts]
 
-    monkeypatch.setattr(service, 'embed_texts', embed_texts)
-    root = make_repo(tmp_path, **{'a.md': '# A\n\nOne.\n', 'b.md': '# B\n\nunembeddable\n'})
+    def chunked_files():
+        read = storage.get_read_db()
+        try:
+            return {Path(row[0]).name for row in read.execute('SELECT DISTINCT file_path FROM chunk')}
+        finally:
+            read.close()
 
+    monkeypatch.setattr(service, 'embed_texts', embed_texts)
+    root = make_repo(tmp_path, **{'a.md': '# A\n\nOne.\n', 'b.md': '# B\n\nTwo.\n'})
+    assert CliRunner().invoke(indy_app, ['index', '--path', str(root)]).exit_code == 0
+
+    (root / 'b.md').write_text('# B\n\nunembeddable\n')
     assert CliRunner().invoke(indy_app, ['index', '--path', str(root)]).exit_code == 1
     assert [Path(row['file_path']).name for row in service.get_status()['error_file_details']] == ['b.md']
     assert service.get_status()['total_files'] == 1
+    assert chunked_files() == {'a.md', 'b.md'}
 
-    (root / 'b.md').write_text('# B\n\nTwo.\n')
+    (root / 'b.md').write_text('# B\n\nThree.\n')
     assert CliRunner().invoke(indy_app, ['index', '--path', str(root)]).exit_code == 0
 
 

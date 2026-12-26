@@ -572,13 +572,15 @@ def index_into(
                 language = detect_language(str(filepath), content)
                 chunks = chunk_file(db_path, content, repo_name)
 
+                # Embedded before anything of the file's is written, so a failed embed leaves its
+                # last good chunks and references in place beside the error row.
+                vectors: dict[str, bytes | list[float]] = {}
+                embed_missing(chunks, vectors)
+
                 # A file that chunks to nothing still gets its manifest row, so its old chunks go
                 # and the next run skips it, and the overlay can find this content in the base.
                 delete_file_chunks(conn, db_path)
                 replace_references(conn, db_path, content)
-
-                vectors: dict[str, bytes | list[float]] = {}
-                embed_missing(chunks, vectors)
                 insert_chunks(conn, db_path, repo_name, language, chunks, vectors)
                 file_chunks_added = len(chunks)
 
@@ -602,6 +604,8 @@ def index_into(
 
             except Exception as exc:
                 files_failed += 1
+                # Whatever of the file's rows this attempt wrote goes, so the error row is all it commits.
+                conn.rollback()
                 upsert_indexed_file(
                     conn,
                     {
