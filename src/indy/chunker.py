@@ -162,13 +162,26 @@ def new_ts_parser(grammar: TreeSitterGrammar) -> 'Parser | None':
     return Parser(language)
 
 
-def chunk_file(file_path: str, content: str, repo: str) -> list[Chunk]:
-    """Dispatch to the appropriate chunking strategy based on file extension."""
+def parse_python(file_path: str, content: str) -> ast.Module | None:
+    """content's syntax tree where it is Python that parses, else None.
+
+    Parsed once per file, and the one tree feeds both chunk_file and extract_references.
+    """
+    if detect_language(file_path, content) != 'python':
+        return None
+    try:
+        return ast.parse(content)
+    except SyntaxError:
+        return None
+
+
+def chunk_file(file_path: str, content: str, repo: str, tree: ast.Module | None) -> list[Chunk]:
+    """Dispatch to the appropriate chunking strategy based on file extension. tree is parse_python's result for content."""
     language = detect_language(file_path, content)
     ext = Path(file_path).suffix.lower()
 
     if language == 'python':
-        return chunk_python(file_path, content, repo)
+        return chunk_python(file_path, content, repo, tree)
     elif ext in TS_GRAMMAR_BY_SUFFIX:
         return chunk_treesitter(file_path, content, repo, language)
     elif ext in DOC_EXTENSIONS:
@@ -271,12 +284,10 @@ def class_header_text(node: ast.ClassDef, lines: list[str]) -> str:
     return '\n'.join(header)
 
 
-def chunk_python(file_path: str, content: str, repo: str) -> list[Chunk]:
+def chunk_python(file_path: str, content: str, repo: str, tree: ast.Module | None) -> list[Chunk]:
     """AST-based chunking: one chunk per top-level function / class method.
-    Falls back to recursive code splitting if the file fails to parse."""
-    try:
-        tree = ast.parse(content)
-    except SyntaxError:
+    Falls back to recursive code splitting where the file failed to parse, which leaves tree None."""
+    if tree is None:
         return chunk_code(file_path, content, repo, language='python')
 
     lines = content.splitlines()
@@ -548,6 +559,26 @@ def node_span(first: ast.expr | ast.stmt, last: ast.expr | ast.stmt, symbol: str
     return Span((first.lineno, first.col_offset), (last.end_lineno or last.lineno, last.end_col_offset or 0), symbol)
 
 
+def stored_names_by_function(tree: ast.Module) -> dict[ast.AST, set[str]]:
+    """Each function in tree, with every name assigned or deleted anywhere inside it, nested functions included.
+
+    One pass over tree, where each name is added to every function enclosing it. Walking each
+    function's own subtree instead walks a nested function once for each function around it.
+    """
+    found: dict[ast.AST, set[str]] = {}
+    stack: list[tuple[ast.AST, tuple[set[str], ...]]] = [(tree, ())]
+    while stack:
+        node, enclosing = stack.pop()
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            found[node] = set()
+            enclosing = (*enclosing, found[node])
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            for names in enclosing:
+                names.add(node.id)
+        stack.extend((child, enclosing) for child in ast.iter_child_nodes(node))
+    return found
+
+
 class ReferenceExtractor(ast.NodeVisitor):
     """Walk a Python AST and collect symbol references with caller context.
 
@@ -574,6 +605,11 @@ class ReferenceExtractor(ast.NodeVisitor):
         self._local_names: list[set[str]] = [set()]
         self._parameter_classes: list[dict[str, str]] = [{}]
         self._in_module_value = False
+        self._stored_names: dict[ast.AST, set[str]] = {}
+
+    def visit_Module(self, node: ast.Module) -> None:
+        self._stored_names = stored_names_by_function(node)
+        self.generic_visit(node)
 
     @property
     def _current_symbol(self) -> str | None:
@@ -626,8 +662,7 @@ class ReferenceExtractor(ast.NodeVisitor):
 
     def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         parameters = parameters_of(node.args)
-        bound = {arg.arg for arg in parameters}
-        bound |= {child.id for child in ast.walk(node) if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store)}
+        bound = {arg.arg for arg in parameters} | self._stored_names[node]
         self._local_names.append(bound | self._local_names[-1])
         self._parameter_classes.append({arg.arg: cls for arg in parameters if (cls := annotated_class(arg.annotation))})
         self._mark_non_values([*(arg.annotation for arg in parameters), node.returns])
@@ -738,14 +773,10 @@ class ReferenceExtractor(ast.NodeVisitor):
             self._record(node.attr, self._parameter_classes[-1][receiver], 'reference')
 
 
-def extract_references(file_path: str, content: str) -> list[Reference]:
-    """Extract symbol references from Python, whether a `.py` file or a script whose shebang runs it.
-    Returns an empty list for anything else, or for a file that fails to parse."""
-    if detect_language(file_path, content) != 'python':
-        return []
-    try:
-        tree = ast.parse(content)
-    except SyntaxError:
+def extract_references(file_path: str, tree: ast.Module | None) -> list[Reference]:
+    """Extract symbol references from parse_python's tree for a file.
+    Returns an empty list where it gave None: a file that is not Python, or one that fails to parse."""
+    if tree is None:
         return []
     extractor = ReferenceExtractor(file_path)
     extractor.visit(tree)

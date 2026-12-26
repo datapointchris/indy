@@ -10,6 +10,7 @@ from indy.chunker import LANGUAGE_MAP
 from indy.chunker import chunk_config
 from indy.chunker import chunk_file
 from indy.chunker import extract_references
+from indy.chunker import parse_python
 from indy.chunker import shebang_language
 from indy.config import CODE_EXTENSIONS
 from indy.config import CODE_FILENAMES
@@ -43,13 +44,14 @@ def test_shebang_names_the_language_past_env_and_its_flags(line, language):
 
 
 def test_a_suffix_less_python_script_is_chunked_by_its_functions():
-    chunks = chunk_file('bin/tool', '#!/usr/bin/env python3\ndef main():\n    return 1\n', 'r')
+    content = '#!/usr/bin/env python3\ndef main():\n    return 1\n'
+    chunks = chunk_file('bin/tool', content, 'r', parse_python('bin/tool', content))
     assert [(chunk.symbol_name, chunk.language) for chunk in chunks] == [('main', 'python')]
 
 
 def test_lua_is_chunked_by_its_named_functions():
     content = 'local M = {}\nlocal function helper(x)\n  return x\nend\nfunction M.setup(opts)\n  M.opts = opts\nend\nreturn M\n'
-    chunks = chunk_file('lua/plugin/init.lua', content, 'r')
+    chunks = chunk_file('lua/plugin/init.lua', content, 'r', None)
     assert [(chunk.symbol_name, chunk.language) for chunk in chunks] == [('helper', 'lua'), ('M.setup', 'lua')]
 
 
@@ -92,13 +94,13 @@ def test_a_name_used_as_a_value_is_a_reference_row():
         '    on_event = lambda event: event\n'
         '    return [handler, param, local, len, on_event]\n'
     )
-    refs = [(ref.target_symbol, ref.ref_type) for ref in extract_references('m.py', content)]
+    refs = [(ref.target_symbol, ref.ref_type) for ref in extract_references('m.py', parse_python('m.py', content))]
     assert sorted(refs) == [('handler', 'reference'), ('handler', 'reference'), ('make', 'call'), ('option', 'call'), ('register', 'call')]
 
 
 def test_module_level_code_is_attributed_to_its_assignment_target():
     content = "STEPS: dict = {'wslconfig': (anywhere(check), unprivileged(write_wslconfig))}\nDEFAULT = make()\nHANDLERS[key()] = handler\n"
-    refs = {(ref.source_symbol, ref.target_symbol, ref.ref_type) for ref in extract_references('m.py', content)}
+    refs = {(ref.source_symbol, ref.target_symbol, ref.ref_type) for ref in extract_references('m.py', parse_python('m.py', content))}
     assert refs == {
         ("STEPS['wslconfig']", 'anywhere', 'call'),
         ("STEPS['wslconfig']", 'check', 'reference'),
@@ -141,6 +143,6 @@ def test_changing_what_the_extractor_records_needs_a_new_extractor_version():
     Output that changes under one version leaves every unchanged file on the old rows, and
     nothing reports it. On failure, bump EXTRACTOR_VERSION and pin the new digest beside it.
     """
-    rows = sorted(repr(astuple(ref)) for ref in extract_references('m.py', EVERY_VISITOR))
+    rows = sorted(repr(astuple(ref)) for ref in extract_references('m.py', parse_python('m.py', EVERY_VISITOR)))
     digest = hashlib.sha256('\n'.join(rows).encode()).hexdigest()[:16]
     assert (EXTRACTOR_VERSION, digest) == (1, 'd6969948fa68dc6f')

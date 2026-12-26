@@ -1,6 +1,7 @@
 """All meaningful operations: indexing, searching, status.
 The CLI is a thin wrapper around these functions."""
 
+import ast
 import datetime as dt
 import filecmp
 import hashlib
@@ -31,6 +32,7 @@ from indy.chunker import Chunk
 from indy.chunker import chunk_file
 from indy.chunker import detect_language
 from indy.chunker import extract_references
+from indy.chunker import parse_python
 from indy.chunker import shebang_language
 from indy.config import CODE_EXTENSIONS
 from indy.config import CODE_FILENAMES
@@ -482,10 +484,10 @@ def insert_chunks(
         insert_chunk_embedding(conn, insert_chunk(conn, row), vectors[chunk.text])
 
 
-def replace_references(conn: sqlite3.Connection, db_path: str, content: str) -> None:
-    """Swap a file's symbol_reference rows for ones extracted from content."""
+def replace_references(conn: sqlite3.Connection, db_path: str, tree: ast.Module | None) -> None:
+    """Swap a file's symbol_reference rows for ones extracted from parse_python's tree of its content."""
     delete_file_references(conn, db_path)
-    refs = extract_references(db_path, content)
+    refs = extract_references(db_path, tree)
     if refs:
         insert_references(conn, [asdict(r) for r in refs])
 
@@ -550,7 +552,7 @@ def index_into(
             existing = get_indexed_file(conn, db_path)
             if existing and existing['content_hash'] == compute_content_hash(content):
                 if existing['extractor_version'] != EXTRACTOR_VERSION:
-                    replace_references(conn, db_path, content)
+                    replace_references(conn, db_path, parse_python(db_path, content))
                     set_extractor_version(conn, db_path, EXTRACTOR_VERSION)
                 continue
             pending.append(filepath)
@@ -570,7 +572,8 @@ def index_into(
                 content_hash = compute_content_hash(content)
 
                 language = detect_language(str(filepath), content)
-                chunks = chunk_file(db_path, content, repo_name)
+                tree = parse_python(db_path, content)
+                chunks = chunk_file(db_path, content, repo_name, tree)
 
                 # Embedded before anything of the file's is written, so a failed embed leaves its
                 # last good chunks and references in place beside the error row.
@@ -580,7 +583,7 @@ def index_into(
                 # A file that chunks to nothing still gets its manifest row, so its old chunks go
                 # and the next run skips it, and the overlay can find this content in the base.
                 delete_file_chunks(conn, db_path)
-                replace_references(conn, db_path, content)
+                replace_references(conn, db_path, tree)
                 insert_chunks(conn, db_path, repo_name, language, chunks, vectors)
                 file_chunks_added = len(chunks)
 
@@ -961,14 +964,15 @@ def update_overlay(conn: sqlite3.Connection, path: Path, root: LiveRoot) -> Live
     if current:
         return None
 
-    chunks = chunk_file(db_path, content, root.label)
+    tree = parse_python(db_path, content)
+    chunks = chunk_file(db_path, content, root.label, tree)
     embedded = embed_missing(chunks, vectors)
     language = detect_language(str(path), content)
     now = dt.datetime.now(dt.UTC).isoformat()
 
     clear_overlay_file(conn, db_path)
     insert_chunks(conn, db_path, root.label, language, chunks, vectors)
-    replace_references(conn, db_path, content)
+    replace_references(conn, db_path, tree)
     insert_overlay_file(
         conn,
         {
