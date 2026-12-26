@@ -7,7 +7,6 @@ import hashlib
 import heapq
 import json
 import sqlite3
-import subprocess
 import threading
 import time
 from collections.abc import Callable
@@ -50,6 +49,7 @@ from indy.config import compact_path
 from indy.config import expand_path
 from indy.config import resolve_extra_paths
 from indy.config import resolve_setting
+from indy.git import run_git
 from indy.repos import IndexTarget
 from indy.repos import all_index_targets
 from indy.repos import is_excluded
@@ -292,12 +292,7 @@ def is_indexable(path: Path, root: Path, exclude: tuple[str, ...]) -> bool:
 def list_git_files(root: Path) -> list[str] | None:
     """Return relative paths from git (tracked + untracked, excluding gitignored).
     Returns None if root is not inside a git repo."""
-    result = subprocess.run(
-        ['git', 'ls-files', '--cached', '--others', '--exclude-standard'],
-        cwd=root,
-        capture_output=True,
-        text=True,
-    )
+    result = run_git(['ls-files', '--cached', '--others', '--exclude-standard'], root)
     if result.returncode != 0:
         return None
     return result.stdout.splitlines()
@@ -795,7 +790,7 @@ class LiveChange:
 
 def list_worktrees(checkout: Path) -> list[tuple[Path, str]]:
     """A checkout's linked worktrees, each with its branch. Empty for anything that is not a git repo."""
-    result = subprocess.run(['git', 'worktree', 'list', '--porcelain'], cwd=checkout, capture_output=True, text=True)
+    result = run_git(['worktree', 'list', '--porcelain'], checkout)
     if result.returncode != 0:
         return []
     main = checkout.resolve()
@@ -863,7 +858,7 @@ def drop_gitignored(root: Path, paths: list[Path]) -> list[Path]:
     """
     if not root.is_dir():
         return paths
-    result = subprocess.run(['git', 'check-ignore', '--stdin'], cwd=root, input='\n'.join(map(str, paths)), capture_output=True, text=True)
+    result = run_git(['check-ignore', '--stdin'], root, stdin='\n'.join(map(str, paths)))
     if result.returncode not in (0, 1):
         return paths
     ignored = {Path(line) for line in result.stdout.splitlines()}

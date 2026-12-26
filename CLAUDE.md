@@ -175,6 +175,12 @@ EOF
   host or the model. Indexing records that against the file for `indy errors`, and a search prints
   it and exits 1. `warm_model` also posts to ollama and
   discards the response, so nothing it receives is checked.
+- **`git.run_git` is the one door to git, with a deadline.** It returns the exit status rather
+  than raising on it, because every git command indy runs is a question, and an empty answer
+  exits nonzero. Each caller checks its own command's status. A git that is missing or does not
+  finish raises `GitError`. `scip.py` is the only other module that runs a subprocess: it runs
+  scip-python and its environment probe, each under its own timeout. ruff's `banned-api` refuses
+  `subprocess` in any other file.
 - **No git post-commit hook** — `indy watch` sees every save, committed or not, and a
   scheduled `indy index` rebuilds the base. Per-repo hook management adds maintenance
   overhead and would still miss uncommitted work.

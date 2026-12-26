@@ -110,12 +110,21 @@ select = [
 ignore = [
     "SIM108",  # ternary operator — often less readable
 ]
+# subprocess is reached only through the doors CLAUDE.md names, each exempted below by file.
+extend-select = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"subprocess".msg = "Run git through indy.git.run_git. Only scip.py runs scip-python and its environment probe directly."
 
 [tool.ruff.lint.isort]
 force-single-line = true
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
+"src/indy/git.py" = ["TID251"]  # the door to git
+"src/indy/scip.py" = ["TID251"]  # runs scip-python and its environment probe, each with its own timeout
+"tests/test_watch.py" = ["TID251"]  # builds real git repos and worktrees as fixtures
+"tests/test_scip.py" = ["TID251"]  # drives real scip-python runs
 
 [tool.ruff.lint.flake8-import-conventions]
 banned-from = ["datetime", "pyspark.sql.functions", "pyspark.sql.types"]
