@@ -67,6 +67,8 @@ SETTINGS: dict[str, Setting] = {
 
 # The [[extra_paths]] tables, which resolve_extra_paths reads rather than a Setting.
 EXTRA_PATHS_KEY = 'extra_paths'
+# The keys each of those tables takes.
+EXTRA_PATH_KEYS = ('name', 'path')
 
 KNOWN_KEYS = frozenset(SETTINGS) | {EXTRA_PATHS_KEY}
 
@@ -162,10 +164,18 @@ def resolve_extra_paths(config: dict[str, Any] | None = None) -> tuple[list[dict
     else:
         return [], 'default'
     well_formed = isinstance(entries, list) and all(
-        isinstance(entry, dict) and all(isinstance(entry.get(key), str) for key in ('name', 'path')) for entry in entries
+        isinstance(entry, dict) and all(isinstance(entry.get(key), str) for key in EXTRA_PATH_KEYS) for entry in entries
     )
     if not well_formed:
         raise ConfigError(f'{layer} must be a list of entries, each with a string name and path')
+    # A setting written below the first [[extra_paths]] in TOML lands inside that table, so
+    # an unread key here is as likely a misplaced setting as a typo, and either way it is refused.
+    unknown = sorted({key for entry in entries for key in entry} - set(EXTRA_PATH_KEYS))
+    if unknown:
+        raise ConfigError(
+            f'{layer}: unknown key(s) {", ".join(unknown)} in an entry; an entry takes {" and ".join(EXTRA_PATH_KEYS)}, '
+            'and every other setting goes above the first [[extra_paths]]'
+        )
     return list(entries), source
 
 

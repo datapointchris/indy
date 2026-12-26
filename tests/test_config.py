@@ -52,6 +52,13 @@ def test_extra_paths_env_var_takes_json(monkeypatch):
     )
 
 
+def test_a_setting_written_inside_an_extra_paths_entry_is_refused(monkeypatch):
+    """TOML puts a key written below `[[extra_paths]]` inside that table, where it would drop in silence."""
+    monkeypatch.delenv('INDY_EXTRA_PATHS', raising=False)
+    with pytest.raises(config.ConfigError):
+        config.resolve_extra_paths({'extra_paths': [{'name': 'writing', 'path': '~/writing', 'ollama_model': 'm'}]})
+
+
 def test_missing_config_file_is_not_fatal(tmp_path):
     assert config.load_user_config(tmp_path / 'absent.toml') == {}
 
