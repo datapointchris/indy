@@ -94,7 +94,9 @@ A command that writes or describes one label takes it as its argument, and a rea
 over every label narrows to one with `--repo`. TAB completes a label for `index`, and matches an
 exemplar on its name alone. `index` answers a bare exemplar name with its `owner/name`. It answers a
 directory typed as a label with the label that already covers it. Indexing that tree by `--path`
-would put it in the index twice, under two labels.
+would put it in the index twice, under two labels. The index records no directory for a label, so
+`index` refreshes a `--path` label only through `--path` again. Given that label alone, it names
+`indy index --path DIR` and `indy forget <label>`.
 
 Every read a script would pipe takes `--json`, which prints one JSON document on stdout.
 

@@ -268,6 +268,12 @@ def index(
         targets = [IndexTarget(name=root.name, path=root, kind=TargetKind.PATH)]
     elif repo:
         target = get_target_by_name(repo)
+        if target is None and repo in labels_in_index():
+            # The index keeps no root for a label, so the directory a `--path` run read is the caller's to name.
+            err_console.print(f'[red]{literal_markup(repr(repo))} is in the index, but no registry or extra_paths entry names it.[/red]')
+            err_console.print('  to refresh it, run [bold]indy index --path DIR[/bold] on the directory it was indexed from')
+            err_console.print(f'  to drop it, run [bold]indy forget {literal_markup(repo)}[/bold]')
+            raise typer.Exit(2)
         if target is None:
             err_console.print(f'[red]No repo named {literal_markup(repr(repo))}.[/red]')
             match index_arguments_for_directory(repo):
@@ -392,6 +398,14 @@ def suggest_target_names(name: str) -> list[str]:
     names = [target.name for target in all_index_targets()]
     qualified = [candidate for candidate in names if candidate.rpartition('/')[2] == name]
     return qualified or difflib.get_close_matches(name, names, n=3, cutoff=0.6)
+
+
+def labels_in_index() -> list[str]:
+    """Every label the index holds, or none on a machine with no index yet."""
+    try:
+        return service.indexed_repo_names()
+    except service.IndexNotFoundError:
+        return []
 
 
 def index_arguments_for_directory(name: str) -> list[str] | None:
