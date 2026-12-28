@@ -85,6 +85,7 @@ from indy.storage import get_error_files
 from indy.storage import get_file_states
 from indy.storage import get_index_stats
 from indy.storage import get_indexed_file
+from indy.storage import get_indexed_repo_labels
 from indy.storage import get_indexed_repos
 from indy.storage import get_last_scans
 from indy.storage import get_member_callers
@@ -1434,7 +1435,7 @@ def indexed_repo_names() -> list[str]:
     """Every label the index currently holds, whether or not it is still a target."""
     conn = get_read_db()
     try:
-        return sorted({row[0] for row in conn.execute('SELECT DISTINCT repo FROM indexed_file')})
+        return get_indexed_repo_labels(conn)
     finally:
         conn.close()
 

@@ -942,6 +942,11 @@ def get_indexed_repos(conn: sqlite3.Connection) -> list[dict]:
     return [dict(row) for row in rows]
 
 
+def get_indexed_repo_labels(conn: sqlite3.Connection) -> list[str]:
+    """Every label the index holds, in order, including one whose files all failed to index."""
+    return [row[0] for row in conn.execute('SELECT DISTINCT repo FROM indexed_file ORDER BY repo')]
+
+
 # ── symbol_reference ──────────────────────────────────────────────────────────
 
 
