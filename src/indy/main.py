@@ -712,6 +712,18 @@ OwnedOption = Annotated[bool, typer.Option('--owned', help='Limit to your own re
 ReferenceOption = Annotated[bool, typer.Option('--reference', help='Limit to reference repos.')]
 
 
+def print_widening_hint(scope_flags: dict[str, object]) -> None:
+    """Name what would widen a read that found nothing: each scope flag given, then the commands that show what it read.
+
+    indy cannot tell an empty scope from a config pointing at another index, so it names the
+    commands that check each and blames neither.
+    """
+    given = [flag for flag, value in scope_flags.items() if value]
+    if given:
+        console.print(f'  drop [bold]{" ".join(given)}[/bold] to read the whole index')
+    console.print('  [bold]indy repos[/bold] lists the labels indexed, and [bold]indy config show[/bold] prints the config in use')
+
+
 def ownership_scope(owned: bool, reference: bool) -> bool | None:
     """`--owned` as True, `--reference` as False, neither as None, which reads every label."""
     if owned and reference:
@@ -749,6 +761,7 @@ def search(
 
     if not results:
         console.print('No results.')
+        print_widening_hint({'--repo': repo, '--language': language, '--owned': owned, '--reference': reference})
 
     for i, r in enumerate(results, 1):
         symbol = f' · {literal_markup(r["symbol_name"])}' if r.get('symbol_name') else ''
@@ -782,6 +795,7 @@ def symbol(
 
     if not results:
         console.print(f'No symbol named {literal_markup(repr(name))} found.')
+        print_widening_hint({'--repo': repo, '--owned': owned, '--reference': reference})
 
     for i, r in enumerate(results, 1):
         kind = f'{r["symbol_type"]} ' if r.get('symbol_type') else ''
