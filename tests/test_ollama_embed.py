@@ -12,7 +12,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from indy import config
-from indy import service
+from indy import ollama
 
 
 class OllamaEmbedHandler(BaseHTTPRequestHandler):
@@ -35,23 +35,23 @@ class OllamaEmbedHandler(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def ollama_listener(monkeypatch):
-    """A listener on a free loopback port, with service's client pointed at it and no proxy in between."""
+    """A listener on a free loopback port, with the ollama client pointed at it and no proxy in between."""
     for variable in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'):
         monkeypatch.delenv(variable, raising=False)
     OllamaEmbedHandler.requests = []
     server = ThreadingHTTPServer(('127.0.0.1', 0), OllamaEmbedHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    monkeypatch.setattr(service, 'OLLAMA_HOST', f'http://127.0.0.1:{server.server_address[1]}')
-    service.ollama_client.cache_clear()
+    monkeypatch.setattr(ollama, 'OLLAMA_HOST', f'http://127.0.0.1:{server.server_address[1]}')
+    ollama.ollama_client.cache_clear()
     yield OllamaEmbedHandler.requests
-    service.ollama_client.cache_clear()
+    ollama.ollama_client.cache_clear()
     server.shutdown()
     server.server_close()
 
 
 def test_embed_texts_sends_ollamas_request_and_returns_each_inputs_vector_in_order(ollama_listener):
-    vectors = service.embed_texts(['a', 'b'])
+    vectors = ollama.embed_texts(['a', 'b'])
 
-    assert ollama_listener == [('/api/embed', {'model': service.OLLAMA_MODEL, 'input': ['a', 'b']})]
+    assert ollama_listener == [('/api/embed', {'model': ollama.OLLAMA_MODEL, 'input': ['a', 'b']})]
     assert vectors == [[1.0] * config.EMBEDDING_DIM, [2.0] * config.EMBEDDING_DIM]

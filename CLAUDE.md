@@ -169,12 +169,14 @@ EOF
   it cannot narrow by repo or language. `search_chunks` takes a multiple of the asked-for limit,
   up to a cap, and filters those candidates in Python. Its `candidate_limit` sets both numbers.
   A narrow filter can therefore return fewer results than asked for.
-- **`service.embed_texts` is the one door to ollama, and it checks the vectors, not only the
+- **`ollama.embed_texts` is the one door to ollama, and it checks the vectors, not only the
   status.** An unreachable server, a non-200 answer, a 200 with fewer or more vectors than
   texts, or a vector whose width is not `EMBEDDING_DIM` each raise `EmbeddingError`, naming the
   host or the model. Indexing records that against the file for `indy errors`, and a search prints
-  it and exits 1. `warm_model` also posts to ollama and
-  discards the response, so nothing it receives is checked.
+  it and exits 1. `warm_model` sends its keep-alive request through the same door, so `indy
+  watch` reports a refused warm-up as a problem. ruff's `banned-api` refuses `httpx2` in any
+  file but `ollama.py`. service.py imports the door's names, so callers still reach them as
+  `service.embed_texts` and `service.EmbeddingError`.
 - **`git.run_git` is the one door to git, with a deadline.** It returns the exit status rather
   than raising on it, because every git command indy runs is a question, and an empty answer
   exits nonzero. Each caller checks its own command's status. A git that is missing or does not
