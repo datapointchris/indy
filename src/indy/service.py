@@ -1385,9 +1385,14 @@ def get_status() -> dict:
 
 
 def list_repos() -> list[dict]:
+    """Each indexed label's size, and last_indexed: its last clean scan, as the freshness line dates it.
+
+    last_indexed is None for a label whose every run carried an error.
+    """
     conn = get_read_db()
     try:
-        return get_indexed_repos(conn)
+        last_scans = get_last_scans(conn)
+        return [{**row, 'last_indexed': last_scans.get(row['repo'])} for row in get_indexed_repos(conn)]
     finally:
         conn.close()
 

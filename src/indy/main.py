@@ -459,6 +459,11 @@ def format_age_of(stamp: str) -> str:
     return f'{format_age((dt.datetime.now(dt.UTC) - dt.datetime.fromisoformat(stamp)).total_seconds())} ago'
 
 
+def format_last_indexed(stamp: str | None) -> str:
+    """A label's last clean scan as an age, or a dash for a label no run has scanned clean."""
+    return '—' if stamp is None else format_age_of(stamp)
+
+
 def describe_freshness(freshness: dict) -> str:
     """One sentence bounding the age of everything the read could have matched, and one for the overlay above it."""
     oldest = format_age(freshness['oldest']['age_seconds'])
@@ -948,11 +953,11 @@ def stats(
         console=console,
     )
 
-    by_date = sorted(repo_list, key=lambda r: r['last_indexed'], reverse=True)
+    by_date = sorted(repo_list, key=lambda r: r['last_indexed'] or '', reverse=True)
     console.print('\n  [bold]Last indexed[/bold]')
     for r in by_date:
         label = literal_markup(f'{r["repo"]:<25s}')
-        console.print(f'    {label} {format_age_of(r["last_indexed"])}')
+        console.print(f'    {label} {format_last_indexed(r["last_indexed"])}')
 
     console.print()
 
@@ -960,7 +965,7 @@ def stats(
 @indy_app.command(
     'repos',
     epilog=examples(
-        ('indy repos', 'each repo, its size, and when a changed file last went in'),
+        ('indy repos', 'each repo, its size, and when it was last scanned clean'),
         ('indy repos --json', 'the same list, for a script'),
     ),
 )
@@ -982,7 +987,7 @@ def repos(
     table.add_column('Chunks', justify='right')
     table.add_column('Last indexed')
     for r in repo_list:
-        table.add_row(literal_markup(r['repo']), str(r['file_count']), str(r['chunk_count']), format_age_of(r['last_indexed']))
+        table.add_row(literal_markup(r['repo']), str(r['file_count']), str(r['chunk_count']), format_last_indexed(r['last_indexed']))
     console.print(table)
 
 

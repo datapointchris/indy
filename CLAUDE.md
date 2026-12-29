@@ -264,8 +264,8 @@ EOF
   written after the last scan. The newest scan describes only the last repo someone indexed, so
   quoting it calls a read current when it is most likely out of date. Dated from `index_run`, not
   `indexed_file.indexed_at`, which moves only when a file's content changes. `repos` and `stats`
-  print that second date for each repo, so it says when a changed file last went in, never when
-  the repo was last scanned. `errors` states no horizon either.
+  print each repo's last clean scan from the same `get_last_scans`, so every command gives one
+  date for one repo. `errors` states no horizon.
 - **The freshness line gives age, and counts only the files the overlay holds** — `indy watch`
   has already recorded those, so counting them reads two small tables. Where it has never run,
   the line gives age alone. Counting every file changed since the scan needs a gitignore-aware

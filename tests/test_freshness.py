@@ -94,6 +94,22 @@ def test_an_errored_run_does_not_date_the_index(tmp_path, monkeypatch):
         read.close()
 
 
+def test_repos_dates_a_repo_by_its_last_clean_scan_not_its_newest_changed_file(tmp_path, monkeypatch):
+    """A scan that found nothing changed still makes the repo current, as the freshness line says."""
+    monkeypatch.setattr(storage, 'DB_PATH', tmp_path / 'indy.db')
+    monkeypatch.setattr(storage, 'WORKING_DB_PATH', tmp_path / 'indy.db.building')
+
+    conn = storage.open_working_db()
+    file_row = {'repo': 'r', 'file_path': '~/r/a.py', 'language': 'python', 'mtime': 0.0, 'content_hash': 'h', 'chunk_count': 1}
+    storage.upsert_indexed_file(conn, {**file_row, 'indexed_at': ago(days=10), 'status': 'ok', 'extractor_version': 1})
+    scanned = ago(minutes=1)
+    add_run(conn, 'r', scanned)
+    storage.commit_working_db(conn)
+
+    payload = json.loads(runner.invoke(indy_app, ['repos', '--json']).stdout)
+    assert [repo['last_indexed'] for repo in payload['repos']] == [scanned]
+
+
 def test_json_carries_the_freshness_an_agent_would_otherwise_have_to_ask_for(index):
     """Agents shell out with --json and never see the printed caveat."""
     result = runner.invoke(indy_app, ['symbol', 'written_today', '--json'])

@@ -927,12 +927,12 @@ def get_repo_scan_history(conn: sqlite3.Connection, repo: str, limit: int = 20) 
 
 
 def get_indexed_repos(conn: sqlite3.Connection) -> list[dict]:
+    """Each label's file and chunk counts. When it was last indexed is get_last_scans's to answer."""
     rows = conn.execute(
         """
         SELECT repo,
                COUNT(*) AS file_count,
-               SUM(chunk_count) AS chunk_count,
-               MAX(indexed_at) AS last_indexed
+               SUM(chunk_count) AS chunk_count
         FROM indexed_file
         WHERE status = 'ok'
         GROUP BY repo
