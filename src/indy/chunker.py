@@ -14,7 +14,6 @@ if TYPE_CHECKING:
 
 from indy.config import CODE_CHUNK_OVERLAP
 from indy.config import CODE_CHUNK_SIZE
-from indy.config import CODE_EXTENSIONS
 from indy.config import CONFIG_EXTENSIONS
 from indy.config import DOC_EXTENSIONS
 from indy.config import PROSE_CHUNK_OVERLAP
@@ -188,8 +187,6 @@ def chunk_file(file_path: str, content: str, repo: str, tree: ast.Module | None)
         return chunk_prose(file_path, content, repo, language)
     elif ext in CONFIG_EXTENSIONS:
         return chunk_config(file_path, content, repo, language)
-    elif ext in CODE_EXTENSIONS:
-        return chunk_code(file_path, content, repo, language)
     else:
         return chunk_code(file_path, content, repo, language)
 
