@@ -947,6 +947,14 @@ def get_indexed_repo_labels(conn: sqlite3.Connection) -> list[str]:
     return [row[0] for row in conn.execute('SELECT DISTINCT repo FROM indexed_file ORDER BY repo')]
 
 
+def get_indexed_languages(conn: sqlite3.Connection) -> list[str]:
+    """Every language label an indexed file carries, in order."""
+    return [
+        row[0]
+        for row in conn.execute("SELECT DISTINCT language FROM indexed_file WHERE status = 'ok' AND language IS NOT NULL ORDER BY language")
+    ]
+
+
 # ── symbol_reference ──────────────────────────────────────────────────────────
 
 

@@ -85,6 +85,7 @@ from indy.storage import get_error_files
 from indy.storage import get_file_states
 from indy.storage import get_index_stats
 from indy.storage import get_indexed_file
+from indy.storage import get_indexed_languages
 from indy.storage import get_indexed_repo_labels
 from indy.storage import get_indexed_repos
 from indy.storage import get_last_scans
@@ -1441,6 +1442,15 @@ def indexed_repo_names() -> list[str]:
     conn = get_read_db()
     try:
         return get_indexed_repo_labels(conn)
+    finally:
+        conn.close()
+
+
+def indexed_languages() -> list[str]:
+    """Every language the index holds a file of, which is every value `search --language` can match."""
+    conn = get_read_db()
+    try:
+        return get_indexed_languages(conn)
     finally:
         conn.close()
 

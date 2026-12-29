@@ -84,14 +84,26 @@ def test_an_empty_read_is_an_empty_array_at_exit_zero(monkeypatch, args, expecte
     assert json.loads(result.stdout) == expected
 
 
-def test_an_unknown_label_never_reaches_the_index(monkeypatch):
-    """The check is ahead of the session on purpose: a snapshot of the whole database is the
-    cost of opening one, and a typo should not pay it. Exit 2 tells a typo from a label that
-    was there and failed to go."""
+@pytest.mark.parametrize(
+    'args',
+    [
+        ['forget', 'nope'],
+        ['search', 'q', '--repo', 'nope'],
+        ['search', 'q', '--language', 'klingon'],
+        ['symbol', 'f', '--repo', 'nope'],
+        ['deps', 'f', '--repo', 'nope'],
+    ],
+)
+def test_an_unknown_label_never_reaches_the_index(monkeypatch, args):
+    """The check is ahead of the session or the read on purpose. A snapshot of the whole database
+    is the cost of opening a session, and a typo should not pay it. A read filtered by a typo
+    would print an empty answer, the same as a real miss. Exit 2 tells a typo from either."""
     monkeypatch.setattr(service, 'indexed_repo_names', lambda: ['notes'])
-    monkeypatch.setattr(service, 'forget_repo', lambda *a, **k: pytest.fail('opened a session for a typo'))
+    monkeypatch.setattr(service, 'indexed_languages', lambda: ['python'])
+    for name in ('forget_repo', 'search', 'search_symbol', 'get_dependencies'):
+        monkeypatch.setattr(service, name, lambda *a, **k: pytest.fail('read the index for a typo'))
 
-    assert runner.invoke(indy_app, ['forget', 'nope']).exit_code == 2
+    assert runner.invoke(indy_app, args).exit_code == 2
 
 
 def test_a_directory_the_registry_covers_is_answered_with_its_name(tmp_path, monkeypatch):

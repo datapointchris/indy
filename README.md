@@ -91,7 +91,8 @@ Commands are flat verbs, with `config show` the one pair. A label names one inde
 - a directory indexed with `--path`, by the directory's own name
 
 A command that writes or describes one label takes it as its argument, and a read that can range
-over every label narrows to one with `--repo`. TAB completes a label for `index`, and matches an
+over every label narrows to one with `--repo`. A `--repo` the index holds no label for, or a
+`search --language` it holds no file of, is refused with exit 2. TAB completes a label for `index`, and matches an
 exemplar on its name alone. `index` answers a bare exemplar name with its `owner/name`. It answers a
 directory typed as a label with the label that already covers it. Indexing that tree by `--path`
 would put it in the index twice, under two labels. The index records no directory for a label, so

@@ -737,6 +737,22 @@ def print_widening_hint(scope_flags: dict[str, object]) -> None:
     console.print('  [bold]indy repos[/bold] lists the labels indexed, and [bold]indy config show[/bold] prints the config in use')
 
 
+def refuse_names_the_index_lacks(repo: str | None, language: str | None = None) -> None:
+    """Refuse a --repo or --language that names nothing the index holds, with exit 2.
+
+    Each filters rows after the read. So a typo would match nothing and print the same empty
+    answer, at exit 0, as a real miss. Each is checked against the whole index, not the subset
+    --owned or --reference reads, because a name selects from everything a name can reach.
+    """
+    if repo and repo not in service.indexed_repo_names():
+        raise typer.BadParameter(f'{repo!r} is not a label in the index. See the ones that are with `indy repos`.', param_hint="'--repo'")
+    if language:
+        languages = service.indexed_languages()
+        if language not in languages:
+            held = ', '.join(languages) or 'none'
+            raise typer.BadParameter(f'{language!r} is not a language in the index. The index holds: {held}.', param_hint="'--language'")
+
+
 def ownership_scope(owned: bool, reference: bool) -> bool | None:
     """`--owned` as True, `--reference` as False, neither as None, which reads every label."""
     if owned and reference:
@@ -763,6 +779,7 @@ def search(
 ):
     """Semantic search across indexed code and notes."""
     ownership = ownership_scope(owned, reference)
+    refuse_names_the_index_lacks(repo, language)
     results = service.search(query, repo=repo, language=language, limit=limit, owned=ownership)
 
     for r in results:
@@ -801,6 +818,7 @@ def symbol(
 ):
     """Exact symbol lookup by function or class name — precise alternative to semantic search."""
     ownership = ownership_scope(owned, reference)
+    refuse_names_the_index_lacks(repo)
     results = service.search_symbol(name, repo=repo, owned=ownership)
     if as_json:
         print_json({'results': results, 'freshness': service.index_freshness(repo=repo, owned=ownership)})
@@ -848,6 +866,7 @@ def deps(
     as a local assigned from a call), and override (a call to a method this one overrides).
     """
     ownership = ownership_scope(owned, reference)
+    refuse_names_the_index_lacks(repo)
     result = service.get_dependencies(symbol_name, repo=repo, direction=direction, owned=ownership)
     if as_json:
         print_json({**result, 'freshness': service.index_freshness(repo=repo, owned=ownership)})
