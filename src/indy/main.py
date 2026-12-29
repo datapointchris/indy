@@ -459,6 +459,14 @@ def format_age_of(stamp: str) -> str:
     return f'{format_age((dt.datetime.now(dt.UTC) - dt.datetime.fromisoformat(stamp)).total_seconds())} ago'
 
 
+def local_time(moment: dt.datetime, layout: str) -> str:
+    """An instant as a person reads it, in this machine's zone. Every printed date and clock time goes through here.
+
+    A layout with a clock time carries `%Z`, so the reader knows the zone. --json carries the UTC instant instead.
+    """
+    return moment.astimezone().strftime(layout)
+
+
 def format_last_indexed(stamp: str | None) -> str:
     """A label's last clean scan as an age, or a dash for a label no run has scanned clean."""
     return '—' if stamp is None else format_age_of(stamp)
@@ -646,7 +654,7 @@ def watch():
 
 
 def clock() -> str:
-    return time.strftime('%H:%M:%S')
+    return local_time(dt.datetime.now(dt.UTC), '%H:%M:%S %Z')
 
 
 # soft_wrap: under a service manager no terminal sets a width, and rich would break each line at 80.
@@ -903,7 +911,7 @@ def stats(
             console.print(f'No scan history for {literal_markup(repr(repo))}. Run [bold]indy index {literal_markup(repo)}[/bold] first.')
             return
 
-        labels = [h['started_at'][5:10] for h in history]
+        labels = [local_time(dt.datetime.fromisoformat(h['started_at']), '%m-%d') for h in history]
         files_updated = [float(h['files_updated'] or 0) for h in history]
         chunks_added = [float(h['chunks_added'] or 0) for h in history]
 
