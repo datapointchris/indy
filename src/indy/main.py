@@ -345,6 +345,10 @@ def index(
         # next run offering to re-embed everything is the only answer you get.
         err_console.print('\n[bold]Stopped.[/bold] Everything embedded before the interrupt is in the index.')
         raise typer.Exit(130) from None
+    except service.OllamaUnreachableError:
+        # main() prints the error itself and exits 4. This line says what the stop kept.
+        err_console.print('\n[bold]Stopped.[/bold] Everything embedded before ollama stopped answering is in the index.')
+        raise
 
     elapsed = time.perf_counter() - t0
     err_console.print(f'Completed in {format_elapsed(elapsed)}')
@@ -1114,12 +1118,18 @@ def main() -> None:
     A fault in config.toml or $INDY_EXTRA_PATHS is found at import, before the app exists, so
     it is checked first. Every command resolves its paths from those settings, so none of
     them runs.
+
+    An ollama that gave no answer exits 4, the one status where the same command run later can
+    pass. An ollama that answered and refused exits 1, as any command that ran and failed.
     """
     if config.CONFIG_FAULT:
         err_console.print(f'[red]{literal_markup(config.CONFIG_FAULT)}[/red]', soft_wrap=True)
         sys.exit(1)
     try:
         indy_app()
+    except service.OllamaUnreachableError as exc:
+        err_console.print(f'[red]{literal_markup(exc)}[/red]', soft_wrap=True)
+        sys.exit(4)
     except (service.IndexNotFoundError, service.EmbeddingError, RegistryError) as exc:
         err_console.print(f'[red]{literal_markup(exc)}[/red]', soft_wrap=True)
         sys.exit(1)

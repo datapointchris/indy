@@ -77,6 +77,10 @@ The first index embeds every file, and across many repos that takes hours. Each 
 to the working copy as it is embedded. Ctrl-C saves everything embedded so far as the index, and
 exits 130. The next run embeds only the files that are new or whose content changed.
 
+When ollama gives no answer after three attempts, any command that embeds exits 4. The error names
+the host and whether it came from `$OLLAMA_HOST`, config.toml or the default. An index run stops
+there and saves everything it embedded before ollama stopped answering.
+
 Until a first index is saved, `status`, `search`, `symbol` and `deps` exit 1 with
 ``No index at <path>. Run `indy index`, or wait for a peer to deliver one.`` The second half is for
 a machine that receives its index from a synced directory rather than building one.

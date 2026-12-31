@@ -48,6 +48,7 @@ from indy.config import resolve_extra_paths
 from indy.config import resolve_setting
 from indy.git import run_git
 from indy.ollama import EmbeddingError as EmbeddingError
+from indy.ollama import OllamaUnreachableError as OllamaUnreachableError
 from indy.ollama import embed_texts
 from indy.ollama import warm_model
 from indy.repos import IndexTarget
@@ -294,9 +295,9 @@ class IndexSession:
     def index_target(self, target: IndexTarget, on_progress: ProgressCallback | None = None) -> dict:
         """Index one target. An owned repo's Python is then resolved by scip-python, against the files this run just read.
 
-        An interrupt anywhere in an owned repo drops its SCIP rows before the session swaps the
-        working copy in. They describe the files as they were before this run, and the run may
-        already have replaced some of those.
+        An interrupt, or an ollama that stops answering, anywhere in an owned repo drops its SCIP
+        rows before the session swaps the working copy in. They describe the files as they were
+        before this run, and the run may already have replaced some of those.
         """
         if not target.kind.coverage.runs_scip_python:
             return self.index_path(target.path, target.name, on_progress=on_progress, exclude=target.exclude)
@@ -311,7 +312,7 @@ class IndexSession:
                     )
 
             result['scip'] = resolve_python_symbols(self._conn, target.path, target.name, on_start=announce)
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, OllamaUnreachableError):
             replace_scip_index(self._conn, scip_state(target.name, 'skipped', INTERRUPTED_REASON))
             raise
         return result
@@ -330,7 +331,9 @@ def index_session(on_stage: StageCallback | None = None) -> Iterator[IndexSessio
     An interrupt swaps in what the run managed, rather than discarding it. Every file is
     committed as it is embedded, so the working copy is a complete database at every moment.
     Throwing it away would mean a run stopped at hour three had done nothing at all. Ctrl-C is
-    the ordinary way to stop a long index, not an error.
+    the ordinary way to stop a long index, not an error. An ollama that gives no answer stops
+    the run the same way, since every file left would fail on it, and what was embedded before
+    it stopped answering is kept.
 
     A failure to open or commit is different: nothing partial is left behind, and the index
     stays exactly as it was, having never been opened for writing.
@@ -352,7 +355,7 @@ def index_session(on_stage: StageCallback | None = None) -> Iterator[IndexSessio
     session = IndexSession(conn)
     try:
         yield session
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, OllamaUnreachableError):
         commit_working_db(conn)
         compact_live_overlay(session.indexed_labels, on_stage)
         raise
@@ -550,6 +553,12 @@ def index_into(
                 files_updated += 1
                 chunks_added += file_chunks_added
 
+            except OllamaUnreachableError:
+                # Every file left would fail the same way, so the run stops here and records
+                # no error against this file. Its last good rows stay, and the next run tries it.
+                conn.rollback()
+                raise
+
             except Exception as exc:
                 files_failed += 1
                 # Whatever of the file's rows this attempt wrote goes, so the error row is all it commits.
@@ -576,6 +585,11 @@ def index_into(
         # really was deleted. `indy forget` clears a label that really did go.
         if indexable_files:
             files_pruned = prune_missing_files(conn, repo_name, root)
+
+    except OllamaUnreachableError as exc:
+        # Raised on to the session, which keeps what was embedded and ends the whole run.
+        run_error = str(exc)
+        raise
 
     except Exception as exc:
         run_error = str(exc)

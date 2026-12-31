@@ -173,7 +173,13 @@ EOF
   status.** An unreachable server, a non-200 answer, a 200 with fewer or more vectors than
   texts, or a vector whose width is not `EMBEDDING_DIM` each raise `EmbeddingError`, naming the
   host or the model. Indexing records that against the file for `indy errors`, and a search prints
-  it and exits 1. `warm_model` sends its keep-alive request through the same door, so `indy
+  it and exits 1. A request that gets no answer is tried three times in all, within one 30 s
+  deadline. That covers a refused or timed-out connection, a reset, and a 429, 502, 503 or 504.
+  Between attempts it waits Retry-After, or a random fraction of 2^(n-1) seconds, at most 20. A
+  500 is ollama's answer, such as an input too long for the model, so it is not retried. Once
+  the attempts run out, `OllamaUnreachableError` names the host and the layer that set
+  ollama_host, and the CLI exits 4. An index run stops on it rather than recording it against
+  every file left, and the session keeps what was embedded, as it does on Ctrl-C. `warm_model` sends its keep-alive request through the same door, so `indy
   watch` reports a refused warm-up as a problem. ruff's `banned-api` refuses `httpx2` in any
   file but `ollama.py`. service.py imports the door's names, so callers still reach them as
   `service.embed_texts` and `service.EmbeddingError`.

@@ -381,6 +381,26 @@ def test_an_index_that_could_not_embed_a_file_exits_1_and_keeps_the_rest(indy_di
     assert CliRunner().invoke(indy_app, ['index', '--path', str(root)]).exit_code == 0
 
 
+def test_an_index_stops_when_ollama_stops_answering_and_keeps_what_it_embedded(indy_dir, tmp_path, monkeypatch):
+    """Every file left would fail the same way, so none is recorded as an error and the run ends."""
+    calls = []
+
+    def embed_texts(texts):
+        calls.append(texts)
+        if len(calls) > 1:
+            raise service.OllamaUnreachableError('no answer')
+        return [[0.1] * config.EMBEDDING_DIM for _ in texts]
+
+    monkeypatch.setattr(service, 'embed_texts', embed_texts)
+    root = make_repo(tmp_path, **{'a.md': '# A\n\nOne.\n', 'b.md': '# B\n\nTwo.\n', 'c.md': '# C\n\nThree.\n'})
+    result = CliRunner().invoke(indy_app, ['index', '--path', str(root)])
+
+    assert isinstance(result.exception, service.OllamaUnreachableError)
+    assert len(calls) == 2
+    assert service.get_status()['error_file_details'] == []
+    assert service.get_status()['total_files'] == 1
+
+
 def test_a_file_emptied_since_the_last_run_loses_its_chunks(indy_dir, tmp_path, stub_embedding):
     """An empty file chunks to nothing, and skipping it would leave its old chunks searchable."""
     root = make_repo(tmp_path, **{'emptied.py': 'def old():\n    return 1\n'})

@@ -206,7 +206,8 @@ except ConfigError as fault:
     EXTRA_PATHS_RAW = []
     CONFIG_FAULT = CONFIG_FAULT or fault
 
-OLLAMA_HOST = resolve_setting('ollama_host')[0]
+# The layer travels with the host, so an error that got no answer names what to change.
+OLLAMA_HOST, OLLAMA_HOST_SOURCE = resolve_setting('ollama_host')
 OLLAMA_MODEL = resolve_setting('ollama_model')[0]
 EMBEDDING_DIM = 768  # nomic-embed-text output dimension
 
